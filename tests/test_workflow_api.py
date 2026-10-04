@@ -4,6 +4,7 @@ The research store is the fake of `tests/fake_store.py`; the configured store pa
 opened.
 """
 
+import dataclasses
 import importlib.metadata
 import logging
 import sys
@@ -21,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import workflow
 from helpers import run_support, stages
-from helpers.analysis.sequence_dataset import build_sequence_dataset
+from helpers.analysis import neural_networks
+from helpers.analysis.sequence_dataset import Split, build_sequence_dataset
+from helpers.analysis.weather_covariates import build_multivariate_dataset
 from helpers.definitions import config
 from helpers.definitions.value_domain import RainfallClass
 from tests.fake_store import (
@@ -51,6 +54,7 @@ STAGE_FOLDERS = [
     "06_lstm",
     "07_cnn",
     "08_random_forest",
+    "09_multivariate_lstm",
 ]
 SUMMARY_SECTIONS = [
     "input_record",
@@ -61,6 +65,7 @@ SUMMARY_SECTIONS = [
     "lstm",
     "cnn",
     "random_forest",
+    "multivariate_lstm",
 ]
 # Loggers whose records label the run log and the console.
 RUN_LOG_COMPONENTS = (
@@ -69,7 +74,12 @@ RUN_LOG_COMPONENTS = (
     "| workflow.training ",
     "| postprocessing ",
 )
-MODEL_FOLDERS = {"lstm": "06_lstm", "cnn": "07_cnn", "random_forest": "08_random_forest"}
+MODEL_FOLDERS = {
+    "lstm": "06_lstm",
+    "cnn": "07_cnn",
+    "random_forest": "08_random_forest",
+    "multivariate_lstm": "09_multivariate_lstm",
+}
 SEQUENCE_LENGTH = 8
 
 
@@ -228,11 +238,12 @@ def test_every_trained_model_is_saved_in_its_stage_folder(completed_run):
     assert (completed_run / "06_lstm/model.keras").is_file()
     assert (completed_run / "07_cnn/model.keras").is_file()
     assert (completed_run / "08_random_forest/model.joblib").is_file()
+    assert (completed_run / "09_multivariate_lstm/model.keras").is_file()
 
 
 @pytest.fixture(scope="module")
-def saved_test_windows(completed_run):
-    """The test windows rebuilt from the saved hourly classes and settings."""
+def saved_sequences(completed_run):
+    """The windows rebuilt from the saved hourly classes and settings."""
     table = read_table(completed_run, "04_sigma_classification/02_hourly_classes.csv")
     classes = pd.Series(
         table["rainfall_class"].map(RainfallClass).to_numpy(), index=pd.to_datetime(table["time"])
@@ -242,7 +253,13 @@ def saved_test_windows(completed_run):
     ).analysis.forecasting
     return build_sequence_dataset(
         classes, forecasting.sequence_length, forecasting.held_out_fraction
-    ).test
+    )
+
+
+@pytest.fixture(scope="module")
+def saved_test_windows(saved_sequences):
+    """The test windows rebuilt from the saved hourly classes and settings."""
+    return saved_sequences.test
 
 
 def test_the_saved_forest_reproduces_the_saved_predictions(completed_run, saved_test_windows):
@@ -265,6 +282,30 @@ def test_a_saved_network_reproduces_the_saved_probabilities(
 
     probabilities = network.predict(saved_test_windows.inputs, verbose=0)
 
+    saved = predictions[columns].to_numpy(dtype=np.float32)
+    np.testing.assert_array_equal(saved, probabilities[:, codes])
+
+
+def test_the_saved_multivariate_network_reproduces_the_saved_probabilities(
+    completed_run, saved_sequences
+):
+    folder = "09_multivariate_lstm"
+    table = read_table(completed_run, f"{folder}/07_hourly_covariates.csv")
+    hourly = table.drop(columns="time").set_index(
+        pd.DatetimeIndex(pd.to_datetime(table["time"]), name="time")
+    )
+    network = keras.models.load_model(completed_run / folder / "model.keras")
+    predictions = read_table(completed_run, f"{folder}/02_test_predictions.csv")
+    columns = list(stages.PROBABILITY_COLUMNS.values())
+    codes = [rainfall_class.code for rainfall_class in stages.PROBABILITY_COLUMNS]
+
+    dataset = build_multivariate_dataset(hourly, saved_sequences)
+    probabilities = neural_networks.predict_multivariate_probabilities(network, dataset, Split.TEST)
+
+    scaling = read_table(completed_run, f"{folder}/05_covariate_scaling.csv")
+    assert [dataclasses.astuple(scale) for scale in dataset.scales] == list(
+        scaling.itertuples(index=False, name=None)
+    )
     saved = predictions[columns].to_numpy(dtype=np.float32)
     np.testing.assert_array_equal(saved, probabilities[:, codes])
 
@@ -297,7 +338,7 @@ def test_class_weights_are_saved_for_every_class(completed_run):
 # --- choices and failures -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("model", ["lstm", "cnn", "random_forest"])
+@pytest.mark.parametrize("model", list(MODEL_FOLDERS))
 def test_a_disabled_model_is_neither_trained_nor_reported(store, tmp_path, settings, model):
     settings["analysis"]["forecasting"][model]["enabled"] = False
 
@@ -313,6 +354,53 @@ def without_models(settings: dict) -> dict:
     for model in MODEL_FOLDERS:
         settings["analysis"]["forecasting"][model]["enabled"] = False
     return settings
+
+
+def test_the_multivariate_lstm_leaves_every_earlier_output_unchanged(
+    completed_run, store, tmp_path, settings
+):
+    settings["analysis"]["forecasting"]["multivariate_lstm"]["enabled"] = False
+
+    run_dir = workflow.main(write_config(tmp_path / "config.yaml", settings))
+
+    for folder in STAGE_FOLDERS[:-1]:
+        tables = sorted(path.name for path in (completed_run / folder).glob("*.csv"))
+        assert tables == sorted(path.name for path in (run_dir / folder).glob("*.csv"))
+        for table in tables:
+            assert (run_dir / folder / table).read_bytes() == (
+                completed_run / folder / table
+            ).read_bytes(), f"{folder}/{table}"
+    with_stage, without_stage = (
+        read_yaml(run / "00_run_summary.yaml") for run in (completed_run, run_dir)
+    )
+    assert {section: without_stage[section] for section in SUMMARY_SECTIONS[:-1]} == {
+        section: with_stage[section] for section in SUMMARY_SECTIONS[:-1]
+    }
+    # The .keras archives record when they were saved, so the weights are compared instead.
+    for folder in ("06_lstm", "07_cnn"):
+        weights = [
+            keras.models.load_model(run / folder / "model.keras").get_weights()
+            for run in (completed_run, run_dir)
+        ]
+        assert all(np.array_equal(a, b) for a, b in zip(*weights, strict=True)), folder
+    assert (run_dir / "08_random_forest/model.joblib").read_bytes() == (
+        completed_run / "08_random_forest/model.joblib"
+    ).read_bytes()
+    assert not (run_dir / "09_multivariate_lstm").exists()
+    assert without_stage["multivariate_lstm"] is None
+
+
+def test_the_multivariate_lstm_trains_with_the_lstm_schedule(store, tmp_path, settings):
+    forecasting = without_models(settings)["analysis"]["forecasting"]
+    forecasting["lstm"].update(epochs=2, batch_size=128)  # unlike the CNN's 1 and 256
+    forecasting["multivariate_lstm"]["enabled"] = True
+
+    run_dir = workflow.main(write_config(tmp_path / "config.yaml", settings))
+
+    summary = read_yaml(run_dir / "00_run_summary.yaml")
+    assert (summary["lstm"], summary["multivariate_lstm"]["epochs"]) == (None, 2)
+    log = (run_dir / "00_run_logs.log").read_text(encoding="utf-8")
+    assert "Training the multivariate LSTM: 2 epochs, batch size 128" in log
 
 
 @pytest.mark.parametrize(
@@ -431,12 +519,36 @@ def test_a_late_failure_keeps_the_completed_stages_and_the_model_already_trained
     assert (run_dir / "06_lstm/model.keras").is_file()
     assert not (run_dir / "07_cnn").exists()
     assert not (run_dir / "08_random_forest").exists()
+    assert not (run_dir / "09_multivariate_lstm").exists()
     assert not (run_dir / "00_run_summary.yaml").exists()
     metadata = read_yaml(run_dir / "00_run_metadata.yaml")
     assert (metadata["status"], metadata["error_type"]) == (status, error_type.__name__)
     assert metadata["error_message"] == str(failure)
     assert metadata["data_sources"]["precipitation"]["snapshot_id"] == SNAPSHOTS[PRECIPITATION]
     assert logging.getLogger("workflow").handlers == []
+
+
+def test_a_multivariate_failure_keeps_every_earlier_stage_and_the_covariate_tables(
+    store, config_path, results_root, monkeypatch
+):
+    failure = RuntimeError("Synthetic multivariate LSTM failure")
+
+    def fail(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(workflow.stages, "train_multivariate_lstm", fail)
+
+    with pytest.raises(RuntimeError) as raised:
+        workflow.main(config_path)
+
+    assert raised.value is failure
+    (run_dir,) = results_root.iterdir()
+    assert (run_dir / "08_random_forest/model.joblib").is_file()
+    for table in ("05_covariate_scaling", "06_imputed_covariates", "07_hourly_covariates"):
+        assert (run_dir / f"09_multivariate_lstm/{table}.csv").is_file()
+    assert not (run_dir / "09_multivariate_lstm/model.keras").exists()
+    assert not (run_dir / "00_run_summary.yaml").exists()
+    assert read_yaml(run_dir / "00_run_metadata.yaml")["status"] == "failed"
 
 
 def test_an_interruption_keeps_the_tables_of_the_stages_before_it(

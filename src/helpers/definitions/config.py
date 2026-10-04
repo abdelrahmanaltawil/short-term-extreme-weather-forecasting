@@ -154,9 +154,10 @@ class ForecastingConfig(StrictModel):
     sequence_length: PositiveInt  # hours of classes the models read
     held_out_fraction: OpenFraction  # last windows, split in half into validation and test
     random_state: Seed  # seeds network initialisation, shuffling, dropout and the forest
-    lstm: NetworkConfig
+    lstm: NetworkConfig  # also the multivariate LSTM's epochs and batch size
     cnn: NetworkConfig
     random_forest: RandomForestConfig
+    multivariate_lstm: MultivariateLstmConfig
 
 
 class NetworkConfig(StrictModel):
@@ -168,6 +169,12 @@ class NetworkConfig(StrictModel):
 class RandomForestConfig(StrictModel):
     enabled: StrictBool
     n_estimators: PositiveInt
+
+
+class MultivariateLstmConfig(StrictModel):
+    # Trains with the lstm section's epochs and batch size, so the two LSTMs differ only in
+    # what they read.
+    enabled: StrictBool
 
 
 # --- loading ---------------------------------------------------------------------------

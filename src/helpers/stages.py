@@ -6,8 +6,8 @@ NumPy and TensorFlow (`neural_networks.make_deterministic`). A stage's record li
 it saves (`tables()`, keyed by path inside the run folder) and the outcome scalars reported in
 the run summary (`summary()`). The workflow collects the tables as stages finish,
 so completed stages are saved even when a later one fails. Records defined elsewhere (the
-input record, the weather dependence, the sequence dataset) have table and summary
-functions here instead.
+input record, the weather dependence, the sequence dataset, the multivariate dataset) have
+their table functions, and summary functions where they report one, here instead.
 """
 
 import dataclasses
@@ -29,8 +29,19 @@ from helpers.analysis.record_statistics import (
     describe,
     stationarity,
 )
-from helpers.analysis.sequence_dataset import SequenceDataset, build_sequence_dataset
+from helpers.analysis.sequence_dataset import (
+    SequenceDataset,
+    Split,
+    Windows,
+    build_sequence_dataset,
+)
 from helpers.analysis.sigma_classification import class_frequency, sigma_limits
+from helpers.analysis.weather_covariates import (
+    COVARIATES,
+    MultivariateDataset,
+    build_multivariate_dataset,
+    training_window_hours,
+)
 from helpers.analysis.weather_dependence import WeatherDependence, spearman_dependence
 from helpers.definitions.config import (
     ForecastingConfig,
@@ -58,6 +69,7 @@ log = logging.getLogger("workflow.stages")
 LSTM_FOLDER = "06_lstm"
 CNN_FOLDER = "07_cnn"
 FOREST_FOLDER = "08_random_forest"
+MULTIVARIATE_LSTM_FOLDER = "09_multivariate_lstm"
 # Columns of a network's test predictions holding its probability of each class.
 PROBABILITY_COLUMNS = {
     rainfall_class: f"probability_{rainfall_class.name.lower()}" for rainfall_class in RainfallClass
@@ -357,11 +369,7 @@ def _fit_and_score(
 ) -> NetworkResult:
     history = neural_networks.train_network(model, dataset, settings.epochs, settings.batch_size)
     probabilities = neural_networks.predict_probabilities(model, dataset.test)
-    evaluation = evaluate(np.argmax(probabilities, axis=1), dataset.test)
-    log.info(
-        "%s test accuracy %.4f, macro F1 %.4f", folder, evaluation.accuracy, evaluation.macro_f1
-    )
-    return NetworkResult(folder, model, history, probabilities, evaluation)
+    return _scored(folder, model, history, probabilities, dataset.test)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -401,8 +409,86 @@ def fit_random_forest(
 
 
 # ---------------------------------------------------------------------------------------------
+# 09 multivariate LSTM
+# ---------------------------------------------------------------------------------------------
+
+
+def prepare_multivariate_dataset(
+    clean: CleanRecord, dataset: SequenceDataset
+) -> MultivariateDataset:
+    """The covariates of the hours the class windows were cut from, scaled on the training hours."""
+    log.info(
+        "Standardising %s on the %s hours the training windows read",
+        ", ".join(COVARIATES),
+        training_window_hours(dataset),
+    )
+    return build_multivariate_dataset(clean.hourly, dataset)
+
+
+def multivariate_dataset_tables(dataset: MultivariateDataset) -> dict[str, pd.DataFrame]:
+    """The covariates' scaling, the windows that read a filled value, and the hourly covariates."""
+    imputed = []
+    for split, class_windows in dataset.classes.splits.items():
+        counts = dataset.windows_with_imputed_hours(split)
+        for covariate, count in zip(COVARIATES, counts, strict=True):
+            imputed.append(
+                {
+                    "split": str(split),
+                    "covariate": str(covariate),
+                    "windows": len(class_windows),
+                    "windows_with_imputed_hours": int(count),
+                }
+            )
+    return {
+        f"{MULTIVARIATE_LSTM_FOLDER}/05_covariate_scaling.csv": pd.DataFrame(
+            [
+                dataclasses.asdict(scale) | {"covariate": str(scale.covariate)}
+                for scale in dataset.scales
+            ]
+        ),
+        f"{MULTIVARIATE_LSTM_FOLDER}/06_imputed_covariates.csv": pd.DataFrame(imputed),
+        f"{MULTIVARIATE_LSTM_FOLDER}/07_hourly_covariates.csv": dataset.hourly.reset_index(),
+    }
+
+
+def train_multivariate_lstm(
+    dataset: MultivariateDataset, settings: NetworkConfig, random_state: int
+) -> NetworkResult:
+    """The LSTM reading the weather covariates too, seeded, trained and scored on the test windows.
+
+    `settings` are the LSTM's, so the two LSTMs differ only in what they read.
+    """
+    log.info(
+        "Training the multivariate LSTM: %s epochs, batch size %s",
+        settings.epochs,
+        settings.batch_size,
+    )
+    neural_networks.make_deterministic(random_state)
+    model = neural_networks.build_multivariate_lstm(dataset.classes.sequence_length)
+    history = neural_networks.train_multivariate_network(
+        model, dataset, settings.epochs, settings.batch_size
+    )
+    probabilities = neural_networks.predict_multivariate_probabilities(model, dataset, Split.TEST)
+    return _scored(MULTIVARIATE_LSTM_FOLDER, model, history, probabilities, dataset.classes.test)
+
+
+# ---------------------------------------------------------------------------------------------
 # shared by the classifier stages
 # ---------------------------------------------------------------------------------------------
+
+
+def _scored(
+    folder: str,
+    model: keras.Model,
+    history: pd.DataFrame,
+    probabilities: np.ndarray,
+    test: Windows,
+) -> NetworkResult:
+    evaluation = evaluate(np.argmax(probabilities, axis=1), test)
+    log.info(
+        "%s test accuracy %.4f, macro F1 %.4f", folder, evaluation.accuracy, evaluation.macro_f1
+    )
+    return NetworkResult(folder, model, history, probabilities, evaluation)
 
 
 def _evaluation_tables(

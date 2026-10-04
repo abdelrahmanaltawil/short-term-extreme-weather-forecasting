@@ -9,6 +9,10 @@ a completed workflow run:
 - `scripts/verify_paper.py`;
 - `scripts/paper_figures.py`.
 
+Stage 09, the multivariate LSTM, is not in the paper. It touches no claim and no figure, and
+the shipped configuration trains it; [Regenerating from a new run](#regenerating-from-a-new-run)
+says how to leave it out.
+
 ## Archived outputs
 
 These files are the published figures, moved here unchanged from the original `Results/` and
@@ -186,19 +190,32 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
    multiplier 29, 32-hour windows, 20 % held out, seed 42, LSTM 200 epochs of batch 25, CNN
    200 epochs of batch 100, and a forest of 100 trees. It saves one run folder under
    `data/results/`.
-   - It takes about 2 hours on an Apple M1 Max, almost all of it the LSTM: the two full
-     runs took 109.66 and 114.16 min.
+   - **Stage 09 is enabled as shipped.** It trains the multivariate LSTM with the LSTM's 200
+     epochs of batch 25, which is expected to add about 1.7 h: no full run with it has been
+     made yet. For the paper alone, set it off under `analysis.forecasting` in
+     `data/inputs/config/config.yaml` before running:
+
+     ```yaml
+     multivariate_lstm: {enabled: false}
+     ```
+
+     Stages 01–08 do not depend on it: a 2-epoch run with it enabled wrote the same bytes in
+     every stage 01–08 table as the code before it was added (see
+     [migration.md](../doc/migration.md#stage-09-multivariate-lstm-2026-10-04)).
+   - Without stage 09 the run takes about 2 hours on an Apple M1 Max, almost all of it the
+     LSTM: the two full runs, made before stage 09 was added, took 109.66 and 114.16 min.
    - `TF_CPP_MIN_LOG_LEVEL=3` hides TensorFlow's harmless C++ log lines.
 2. **`verify_paper.py`** prints one `[PASS]`/`[FAIL]` line per claim. It exits with status 1
    if any claim fails, and it refuses a run that did not complete. A run without the random
    forest skips the forest's claims and still checks the paper's. All 22 claims (table
    below) passed on 2-epoch runs against the scratch store described above; those runs
-   differed from the shipped configuration only in the epoch counts, the store path and the
-   results folder. The live store holds climate-hourly since 2026-09-28. The shipped
-   configuration's record loads from it with the published 87,617 observed and 7,132 wet
-   hours. The full run of the shipped configuration against the live store passed all 22
-   claims; see
-   [migration.md](../doc/migration.md#official-full-run-against-the-live-store).
+   differed from the configuration shipped before stage 09 only in the epoch counts, the
+   store path and the results folder. The live store holds climate-hourly since
+   2026-09-28. The shipped configuration's record loads from it with the published 87,617 observed and 7,132 wet
+   hours. The full run of the configuration shipped before stage 09 was added, against the
+   live store, passed all 22 claims; see
+   [migration.md](../doc/migration.md#official-full-run-against-the-live-store). So did a
+   2-epoch run with stage 09 enabled, against the live store on 2026-10-04.
 3. **`paper_figures.py`** redraws the six figures into `paper/figures/`, overwriting the
    published files. Run it only for a deliberate revision, or compare and restore
    afterwards:
@@ -215,6 +232,27 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
 Neither script re-trains or recomputes. Both read the run's status from
 `00_run_metadata.yaml`, its settings from `00_experiment_parameters.yaml`, and its stage
 tables and `00_run_summary.yaml`.
+
+**Runs saved before stage 09 are refused.** The scripts validate a run's saved settings
+against the current schema, which requires `analysis.forecasting.multivariate_lstm`. A run
+saved before stage 09 was added lacks it, so both scripts (and the notebook) stop with
+"analysis.forecasting.multivariate_lstm Field required". That includes the official full run
+`Extreme rainfall forecasting -- 20261003_234741 -- 7091`. Its verification is already
+recorded: `verify_paper.py` printed ALL PASS on the 22 claims (see
+[migration.md](../doc/migration.md#official-full-run-against-the-live-store)). The schema is
+deliberately not loosened for old runs. To re-check such a run, run the scripts of commit
+`acb8daf`, the last commit before stage 09, from a folder outside the repository; start in
+this repository's root:
+
+```bash
+mkdir <folder>  # any empty folder outside the repository
+git archive acb8daf src scripts | tar -x -C <folder>
+PAPER_RUN="data/results/Extreme rainfall forecasting -- 20261003_234741 -- 7091" \
+  .venv/bin/python <folder>/scripts/verify_paper.py
+```
+
+On 2026-10-04 this printed ALL PASS on the 22 claims for that run. To check the paper with the
+current code, make a new full run.
 
 ## Claims checked
 
@@ -270,6 +308,10 @@ from the multivariate project's notebook; a run with the forest disabled skips t
     different curves.
   - No LSTM score is a paper claim.
   - The CNN's only recorded run in the multivariate notebook trained for 3 epochs.
+- **Not in the paper:** stage 09, the multivariate LSTM. It is seeded like the other
+  networks. The test suite trains it twice with the same seed on the synthetic record and
+  checks that the probabilities and histories are bit-identical; a repeat on the real record
+  has not been checked. It has not been run for 200 epochs.
 - **Not a paper number, but different from the original R output:** the Spearman
   correlations. They differ from R's in the 20 cells that involve a wind variable, by at most
   0.005444, because ECCC's climate-hourly service reports different wind values from the bulk

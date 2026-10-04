@@ -25,7 +25,10 @@ which extended the framework. From that project it adds:
 - a Spearman rank-dependence analysis of the station's weather variables during wet hours,
   ported from R.
 
-Neither extension is in the paper. The software design follows
+This repository adds one extension of its own: a multivariate LSTM (stage 09) reading
+temperature, relative humidity and station pressure beside the classes.
+
+None of these extensions is in the paper. The software design follows
 [algorithm-template](https://github.com/abdelrahmanaltawil/algorithm-template).
 [doc/migration.md](doc/migration.md) records how the two original repositories were merged
 and how the results were checked against the original code.
@@ -51,6 +54,10 @@ and how the results were checked against the original code.
 - **Trains the classifiers:** the published LSTM, the CNN and the random forest, each scored
   on the test windows. The networks are seeded, so a run repeats bit for bit with the pinned
   package versions; this was checked on the development Mac only.
+- **Trains the multivariate LSTM (stage 09, not in the paper):** the published LSTM, reading
+  at every hour of the window the standardised temperature, relative humidity and station
+  pressure beside the class, with a flag for each missing value. It trains with the LSTM's
+  epochs and batch size and is scored on the same test windows.
 
 ## Data
 
@@ -147,14 +154,18 @@ python src/workflow.py  # settings come from data/inputs/config/config.yaml
 ```
 
 Run it from the repository root, because relative paths in the configuration start at the
-working directory. The run takes about 2 hours on an Apple M1 Max (114 min for the
-recorded full run), almost all of it the 200-epoch LSTM. It writes one folder:
+working directory. With the shipped configuration the run is expected to take about 3.6
+hours on an Apple M1 Max, about 1.7 h of it the multivariate LSTM; set
+`analysis.forecasting.multivariate_lstm.enabled: false` to skip it. That is an estimate: no
+full run with stage 09 has been made yet. The recorded full run without stage 09 took 114
+min, 101.5 of them the 200-epoch LSTM, and in a 2-epoch run the two LSTMs took about the
+same time per epoch (29 to 34 s). It writes one folder:
 
 ```text
 data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <id>/
   00_run_logs.log  00_experiment_parameters.yaml  00_run_summary.yaml  00_run_metadata.yaml
   01_input_record/  02_record_statistics/  03_weather_dependence/  04_sigma_classification/
-  05_sequence_dataset/  06_lstm/  07_cnn/  08_random_forest/
+  05_sequence_dataset/  06_lstm/  07_cnn/  08_random_forest/  09_multivariate_lstm/
 ```
 
 - **Stage folders.** Each numbered folder holds the CSV tables of one stage. The classifier
@@ -180,7 +191,10 @@ stage folder. It never re-trains.
 - `scripts/verify_paper.py` checks the published numbers.
 - `scripts/paper_figures.py` redraws the six paper figures.
 
-See [paper/REPRODUCE.md](paper/REPRODUCE.md).
+See [paper/REPRODUCE.md](paper/REPRODUCE.md). Stage 09 touches no claim or figure. The
+scripts and the notebook re-validate a run's saved settings, so they refuse a run saved
+before stage 09 was added, whose settings lack `multivariate_lstm`; REPRODUCE.md says how to
+re-check such a run.
 
 ## Project structure
 
@@ -218,7 +232,8 @@ See [paper/REPRODUCE.md](paper/REPRODUCE.md).
 │           ├── weather_dependence.py    # Spearman dependence on the wet hours
 │           ├── sigma_classification.py  # sigma limits and class frequencies
 │           ├── sequence_dataset.py      # windows, chronological split, class weights
-│           ├── neural_networks.py       # seeding, the LSTM and CNN, training, prediction
+│           ├── weather_covariates.py    # the multivariate LSTM's scaled covariates and flags
+│           ├── neural_networks.py       # seeding, the three networks, training, prediction
 │           ├── random_forest.py         # the class-balanced random forest
 │           └── evaluation.py            # confusion matrix and classification report
 ├── tests/
@@ -234,7 +249,8 @@ See [paper/REPRODUCE.md](paper/REPRODUCE.md).
 
 `data/inputs/config/config.yaml` has four roots: `data`, `preprocessing`, `analysis` and
 `postprocessing`. Every field is required; nothing falls back to a default. The shipped
-values reproduce the published framework.
+values reproduce the published framework, and also train stage 09, which is not in the
+paper.
 
 | Group | Contents |
 |---|---|
@@ -242,6 +258,7 @@ values reproduce the published framework.
 | `preprocessing` | `outlier_iqr_multiplier` (29.0) |
 | `analysis.weather_dependence` | The `variables` to correlate and the `strong_correlation` threshold (0.4) |
 | `analysis.forecasting` | `sequence_length` (32), `held_out_fraction` (0.2), `random_state` (42), and each classifier's `enabled` flag, `epochs` and `batch_size` (LSTM 200/25, CNN 200/100) or `n_estimators` (forest 100) |
+| `analysis.forecasting.multivariate_lstm` | `enabled` only (shipped `true`). Stage 09 trains with the `lstm` section's `epochs` and `batch_size`, even when the LSTM itself is disabled |
 | `postprocessing.save_path` | Results root |
 
 Settings are validated once, when the file is loaded, by strict and frozen Pydantic models.
@@ -256,7 +273,9 @@ They reject:
 - fewer than two variables to correlate, or a variable named twice.
 
 The architecture sizes (LSTM units, filters, dropout rates) are constants in
-`neural_networks.py`, because the original notebooks never exposed them.
+`neural_networks.py`, because the original notebooks never exposed them. Stage 09's
+covariates and their scaling rule are constants in `weather_covariates.py`, because they
+define that model.
 [doc/pipeline.md](doc/pipeline.md) lists every rule.
 
 ## Testing

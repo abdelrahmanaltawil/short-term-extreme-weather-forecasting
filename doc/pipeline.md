@@ -26,7 +26,8 @@ re-export layers.
 | `src/helpers/analysis/weather_dependence.py` | `spearman_dependence`: screening, pairwise Spearman correlations, overlaps, strong pairs |
 | `src/helpers/analysis/sigma_classification.py` | `sigma_limits` from the wet hours, `class_frequency` |
 | `src/helpers/analysis/sequence_dataset.py` | Windows of class codes, the chronological split, balanced class weights |
-| `src/helpers/analysis/neural_networks.py` | Seeding and op determinism, `build_lstm`, `build_cnn`, `train_network`, `predict_probabilities` |
+| `src/helpers/analysis/weather_covariates.py` | The multivariate LSTM's inputs: `COVARIATES`, their scaling on the hours the training windows read (`CovariateScale`), the missing-value flags (`covariate_channels`), `MultivariateDataset` and `build_multivariate_dataset` |
+| `src/helpers/analysis/neural_networks.py` | Seeding and op determinism, `build_lstm`, `build_cnn`, `build_multivariate_lstm`, `train_network`, `train_multivariate_network`, `predict_probabilities`, `predict_multivariate_probabilities` |
 | `src/helpers/analysis/random_forest.py` | `train_random_forest` |
 | `src/helpers/analysis/evaluation.py` | `evaluate`: test predictions, confusion matrix, classification report, accuracy, macro F1 |
 | `scripts/verify_paper.py` | The published numbers, checked against a completed run |
@@ -36,7 +37,8 @@ Import direction:
 - `definitions`: `value_domain` imports nothing internal, and `config` imports only
   `value_domain`.
 - `analysis` modules import `definitions`; those that read the windows also import
-  `sequence_dataset`.
+  `sequence_dataset`. `weather_covariates` imports `sequence_dataset` and `value_domain`, and
+  `neural_networks` imports `weather_covariates` for the multivariate LSTM's inputs.
 - `stages` imports `analysis` and `definitions`.
 - `preprocessing` imports `definitions` and `research_store`.
 - The workflow imports everything.
@@ -54,6 +56,20 @@ Import direction:
     models.
 - **Weather variables.** `WeatherVariable` names the ten variables in snake_case. The store's
   names are translated to them in `preprocessing.STORE_VARIABLES` and nowhere else.
+- **Weather covariates.** `weather_covariates.COVARIATES` names the three variables the
+  multivariate LSTM reads: temperature, relative humidity, station pressure. It is a constant,
+  like the architecture sizes, because it defines the model.
+  - `CovariateScale(covariate, mean, std, observed_training_hours)` checks that the mean and
+    the standard deviation are finite and that the standard deviation is positive.
+  - `MultivariateDataset(classes, hourly)` holds the stage-05 `SequenceDataset` itself and
+    the covariates of the hours its windows were cut from. It checks once that the columns
+    follow `COVARIATES`, that the hours run in time order and that the hours after the first
+    L are the class windows' targets (the classes keep no time of the first L). It then
+    derives `scales` from the hours the training windows read, refusing a covariate with
+    fewer than two distinct observed values there. `windows(split)` derives a split's
+    covariate windows on demand, read-only, so the hourly covariates stay their only copy;
+    `windows_with_imputed_hours(split)` counts, per covariate, the windows that read a
+    missing value.
 - **Sigma limits.** `SigmaLimits(wet_mean, wet_std)` checks that both values are finite and
   that the standard deviation is positive.
   - `limits` returns mean + k × std for k = 1..`SIGMA_LEVELS` (3).
@@ -79,10 +95,11 @@ Import direction:
   classifier reads the same windows.
 - **Stage records.** `RecordStatistics`, `SigmaClassification`, `NetworkResult` and
   `ForestResult` hold computed results only. `NetworkResult.folder` names each network's
-  folder (`LSTM_FOLDER`, `CNN_FOLDER`); the forest's is always `FOREST_FOLDER`. `tables()`
-  returns `{path in the run folder: DataFrame}` and `summary()` returns the outcome scalars.
-  The records defined in other modules (the input record, the weather dependence and the
-  sequence dataset) get table and summary functions in `stages.py` instead.
+  folder (`LSTM_FOLDER`, `CNN_FOLDER`, `MULTIVARIATE_LSTM_FOLDER`); the forest's is always
+  `FOREST_FOLDER`. `tables()` returns `{path in the run folder: DataFrame}` and `summary()`
+  returns the outcome scalars. The records defined in other modules (the input record, the
+  weather dependence, the sequence dataset and the multivariate dataset) get table functions,
+  and summary functions where they report one, in `stages.py` instead.
 
 ## Stages
 
@@ -109,6 +126,8 @@ flowchart TD
     sequences --> lstm[06 LSTM]
     sequences --> cnn[07 CNN]
     sequences --> forest[08 random forest]
+    clean --> mvlstm[09 multivariate LSTM]
+    sequences --> mvlstm
 ```
 
 **01 input record.** `preprocessing.load_record` and `clean_record` run before the run
@@ -237,6 +256,53 @@ Summary: `accuracy`, `macro_f1`, `recall.<class>`.
 
 Config: `analysis.forecasting.random_forest` (`enabled`, `n_estimators`), `random_state`.
 
+**09 multivariate LSTM** (this repository's extension, not in the paper). Runs only when
+enabled, after every other stage, and reads only records stages 01–08 have finished with: the
+analysed hours (`clean`) and the stage-05 dataset itself.
+1. `prepare_multivariate_dataset` takes temperature, relative humidity and station pressure
+   of every analysed hour and standardises each on the hours the training windows read, the
+   first `n_train + L − 1` (`weather_covariates.training_window_hours`; 70,097 with the
+   shipped settings). A missing value becomes the training mean, 0 after standardising, and a
+   flag channel marks it. It raises when a covariate has fewer than two distinct observed
+   values in those hours (never observed, or constant), when the hours run out of time
+   order, or when the hours after the first L are not the class windows' targets.
+2. `train_multivariate_lstm` seeds, builds `build_multivariate_lstm`, fits it as stage 06
+   fits the LSTM, with the same class weights and the LSTM's `epochs` and `batch_size`, then
+   predicts the test windows and scores the argmax.
+
+The network reads two named inputs per window: `class_codes`, the stage-05 windows unchanged,
+and `covariates`, (windows, L, 6) float32: the three standardised values, then the three
+flags, of the hours whose codes the window reads. Its test windows are stage 06's, so the
+`time` and `actual` columns of `02_test_predictions.csv` equal 06's row for row. The formulas
+are in [theoretical_background.md](theoretical_background.md) (Sections 7 and 9).
+
+Writes `01_training_history.csv` to `04_classification_report.csv` with the names and columns
+of stage 06, `model.keras`, and:
+- `05_covariate_scaling.csv` (covariate, mean, std, observed_training_hours): one row per
+  covariate, in `COVARIATES` order; the standard deviation is the population one (ddof 0);
+- `06_imputed_covariates.csv` (split, covariate, windows, windows_with_imputed_hours): nine
+  rows, the windows of each split that read a filled value of each covariate. With the
+  shipped settings: training 922 / 4,984 / 83 of 70,066, validation and test none;
+- `07_hourly_covariates.csv` (time, temperature, relative_humidity, station_pressure): the
+  covariates of every analysed hour in their units, missing as an empty cell. With
+  `04_sigma_classification/02_hourly_classes.csv` and the saved settings it rebuilds the
+  saved model's inputs exactly.
+
+Tables 05–07 are added to the outputs before training, so a failure in training still saves
+them; tables 01–04, the model and the run summary are then not written, as for any failed
+stage.
+
+Summary: `epochs`, `accuracy`, `macro_f1`, `recall.<class>`, as for stage 06.
+
+Config: `analysis.forecasting.multivariate_lstm.enabled`, and `analysis.forecasting.lstm`'s
+`epochs` and `batch_size`, which stage 09 reads even when the LSTM itself is disabled;
+`random_state`.
+
+Log: "Standardising temperature, relative_humidity, station_pressure on the 70097 hours the
+training windows read", "Training the multivariate LSTM: 200 epochs, batch size 25", one
+line per epoch, "09_multivariate_lstm test accuracy …" and "Saved model.keras to
+09_multivariate_lstm".
+
 A disabled classifier has no folder, and its summary entry is null.
 
 ## Results layout
@@ -247,7 +313,7 @@ data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <4 hex>/
   00_experiment_parameters.yaml    # every validated setting, written before any calculation
   00_run_summary.yaml              # outcome scalars of every stage
   00_run_metadata.yaml             # provenance, store snapshots and the final status
-  01_input_record/ ... 08_random_forest/   # numbered CSV tables per stage, and the models
+  01_input_record/ ... 09_multivariate_lstm/   # numbered CSV tables per stage, and the models
   <stage>/figures/                 # written later by notebooks/analysis.ipynb
 ```
 
@@ -257,7 +323,7 @@ data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <4 hex>/
   pandas' default parser can differ in the last digit.
 - **Summary.** `00_run_summary.yaml` holds outcomes only, under the keys `input_record`,
   `record_statistics`, `weather_dependence`, `sigma_classification`, `sequence_dataset`,
-  `lstm`, `cnn` and `random_forest`.
+  `lstm`, `cnn`, `random_forest` and `multivariate_lstm`.
 - **Metadata.** `00_run_metadata.yaml` is collected before any calculation. It records:
   - the experiment ID, start time and configuration path;
   - the Git commit and dirty state of this repository, and of the repository the
@@ -276,12 +342,15 @@ data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <4 hex>/
   and a failure while saving metadata never hides the error that stopped the run.
 - **Readers.** Readers of saved runs accept only completed runs:
   `run_support.completed_run_settings` and `latest_completed_run`. Missing, truncated or
-  status-less metadata counts as not completed. `latest_completed_run` orders runs by the
-  timestamp in their names, and runs named in the same second by the start time their
-  metadata records. `run_support.read_table` and `read_summary` read a run's tables (floats
-  round-tripped) and summary for the scripts and the notebook; the record file names are
-  constants there (`RUN_LOG_FILE`, `EXPERIMENT_PARAMETERS_FILE`, `RUN_SUMMARY_FILE`,
-  `RUN_METADATA_FILE`).
+  status-less metadata counts as not completed. `completed_run_settings` also re-validates
+  the saved `00_experiment_parameters.yaml` against the current schema, so it refuses a run
+  saved before stage 09 existed ("analysis.forecasting.multivariate_lstm Field required");
+  `latest_completed_run` does not read the settings and can still return such a run. It
+  orders runs by the timestamp in their names, and runs named in the same second by the start
+  time their metadata records. `run_support.read_table` and `read_summary` read a run's
+  tables (floats round-tripped) and summary for the scripts and the notebook; the record file
+  names are constants there (`RUN_LOG_FILE`, `EXPERIMENT_PARAMETERS_FILE`,
+  `RUN_SUMMARY_FILE`, `RUN_METADATA_FILE`).
 - **Writers.** A summary or metadata value that cannot be saved (NaN, inf) is rejected before
   the file is opened, so no truncated record is left behind.
 
@@ -398,16 +467,19 @@ paths are relative to the working directory, so run from the repository root.
 | `analysis.weather_dependence.strong_correlation` | Stage 03: the \|rho\| threshold of a strong pair |
 | `analysis.forecasting.sequence_length` | Stage 05: hours per window |
 | `analysis.forecasting.held_out_fraction` | Stage 05: the share of windows held out, halved into validation and test |
-| `analysis.forecasting.random_state` | Stages 06–08: the network seed and the forest's `random_state` |
-| `analysis.forecasting.lstm`, `cnn` | Stages 06, 07: `enabled`, `epochs`, `batch_size` |
+| `analysis.forecasting.random_state` | Stages 06–09: the network seed and the forest's `random_state` |
+| `analysis.forecasting.lstm` | Stage 06: `enabled`, `epochs`, `batch_size`. Stage 09 also trains with its `epochs` and `batch_size`, whether or not `enabled` is true |
+| `analysis.forecasting.cnn` | Stage 07: `enabled`, `epochs`, `batch_size` |
 | `analysis.forecasting.random_forest` | Stage 08: `enabled`, `n_estimators` |
+| `analysis.forecasting.multivariate_lstm` | Stage 09: `enabled` only; it trains with `lstm`'s epochs and batch size |
 | `postprocessing.save_path` | Results root |
 
 Validation happens once, when the file is loaded. It rejects:
 - repeated keys, which YAML would otherwise resolve silently by keeping the last one;
 - unknown keys, and missing ones. The removed `data.sources` (the datasets are constants
   now, see [Inputs from the store](#inputs-from-the-store)) and `data.raw_data_dir` are
-  unknown keys;
+  unknown keys, and so is `multivariate_lstm.epochs` or `batch_size`: stage 09 has no
+  training settings of its own;
 - YAML booleans in numeric fields, floats in integer fields, and anything but a boolean in
   `enabled`;
 - NaN and infinity;
@@ -427,7 +499,10 @@ Validation happens once, when the file is loaded. It rejects:
 A rejected configuration creates no run folder. The architecture sizes (embedding size, LSTM
 units, filters, kernel size, dense width, dropout rates), the optimizer, the loss and the
 tracked metrics are constants in `neural_networks.py`. The original notebooks never exposed
-them, and changing one changes the published model.
+them, and changing one changes the published model. The multivariate LSTM reuses the LSTM's
+sizes, so a change to them changes both networks. Its covariates, their encoding and their
+scaling rule are constants in `weather_covariates.py` for the same reason: they define the
+model.
 
 ## Run log
 
@@ -482,9 +557,17 @@ under `postprocessing.save_path`. It uses `data/inputs/ploting.mplstyle`, which 
 - **04:** the class frequency, the yearly and monthly class counts, and the full-record sigma
   scatter.
 - **05:** the split sizes and class weights.
-- **06–08:** for each classifier, its confusion matrix and the paper's prediction window
+- **06–09:** for each classifier, its confusion matrix and the paper's prediction window
   (`paper_figures.TEST_WINDOW_HOURS` test windows from index `TEST_WINDOW_START`: 24 from
-  6178), and for the two networks their training curves. A disabled classifier is skipped.
+  6178), and for the three networks their training curves. A disabled classifier is skipped.
+  Section 9 also shows the stage-09 summary and tables 04–06.
+- **LSTM with and without covariates:** when both LSTMs ran, their accuracy, macro F1 and
+  per-class recall side by side, their two classification reports, and one figure of their
+  validation-loss curves, saved as `09_multivariate_lstm/figures/comparison_with_lstm.pdf`.
+
+Like the paper scripts, it reads the run's settings through `completed_run_settings`, so it
+refuses a run saved before stage 09 existed. With `RUN_DIR = None` it takes the newest
+completed run, so it fails while that run is such an old one.
 
 It saves each figure under `<stage>/figures/` in the run folder. Commit it with its outputs
 cleared.

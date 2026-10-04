@@ -21,9 +21,12 @@ analysis:
     sequence_length: 32         # hours of classes the models read
     held_out_fraction: 0.2      # last part of the windows; split in half into validation and test
     random_state: 42            # seeds network initialisation, shuffling, dropout and the forest
-    lstm: {enabled: true, epochs: 200, batch_size: 25}
+    lstm: {enabled: true, epochs: 200, batch_size: 25}  # multivariate_lstm shares its epochs and batch size
     cnn: {enabled: true, epochs: 200, batch_size: 100}
     random_forest: {enabled: true, n_estimators: 100}
+    # The LSTM also reading temperature, humidity and pressure (not in the paper). It trains
+    # with lstm's epochs and batch size, even when lstm itself is disabled.
+    multivariate_lstm: {enabled: true}
 
 postprocessing:
   save_path: data/results

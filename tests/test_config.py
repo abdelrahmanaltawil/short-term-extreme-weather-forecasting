@@ -99,6 +99,20 @@ def test_shipped_analysis_settings_reproduce_the_published_framework():
     )
 
 
+def test_the_shipped_study_also_trains_the_multivariate_lstm():
+    assert config.load(SHIPPED_CONFIG).analysis.forecasting.multivariate_lstm.enabled is True
+
+
+def test_the_multivariate_lstm_has_no_training_settings_of_its_own():
+    # It trains with the lstm section's epochs and batch size.
+    mapping = changed(("analysis", "forecasting", "multivariate_lstm", "epochs"), 200)
+
+    with pytest.raises(
+        ValidationError, match=r"multivariate_lstm\.epochs\n  Extra inputs are not permitted"
+    ):
+        config.from_mapping(mapping)
+
+
 def test_path_settings_are_paths():
     settings = config.load(SHIPPED_CONFIG)
 
@@ -212,6 +226,7 @@ def test_removed_data_settings_are_rejected(name, value):
         (("analysis", "forecasting", "cnn", "batch_size"), 100.0),
         (("analysis", "forecasting", "random_forest", "enabled"), None),
         (("analysis", "forecasting", "random_forest", "n_estimators"), True),
+        (("analysis", "forecasting", "multivariate_lstm", "enabled"), 1),
         (("data", "climate_id"), 6153301),
         (("analysis", "weather_dependence", "variables"), "temperature"),
     ],

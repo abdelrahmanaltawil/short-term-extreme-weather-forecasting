@@ -8,6 +8,7 @@ import math
 import sys
 from pathlib import Path
 
+import keras
 import numpy as np
 import pandas as pd
 import pytest
@@ -26,8 +27,15 @@ from helpers import stages
 from helpers.analysis import neural_networks
 from helpers.analysis.evaluation import evaluate
 from helpers.analysis.record_statistics import describe
-from helpers.analysis.sequence_dataset import Windows, build_sequence_dataset
+from helpers.analysis.sequence_dataset import Split, Windows, build_sequence_dataset
 from helpers.analysis.sigma_classification import class_frequency, sigma_limits
+from helpers.analysis.weather_covariates import (
+    COVARIATE_CHANNELS,
+    COVARIATES,
+    CovariateScale,
+    build_multivariate_dataset,
+    covariate_channels,
+)
 from helpers.analysis.weather_dependence import ScreeningReason, spearman_dependence
 from helpers.definitions import config
 from helpers.definitions.value_domain import (
@@ -52,10 +60,15 @@ SMALL_FOREST = config.RandomForestConfig(enabled=True, n_estimators=5)
 # The published architectures read 32-hour windows.
 PUBLISHED_SEQUENCE_LENGTH = 32
 LSTM_PARAMETERS, CNN_PARAMETERS = 30_808, 17_028
+MULTIVARIATE_LSTM_PARAMETERS = 32_008
 TEMPERATURE, DEW_POINT = WeatherVariable.TEMPERATURE, WeatherVariable.DEW_POINT_TEMPERATURE
 PRECIPITATION, WIND_SPEED = WeatherVariable.PRECIPITATION, WeatherVariable.WIND_SPEED
 HUMIDEX, WIND_CHILL = WeatherVariable.HUMIDEX, WeatherVariable.WIND_CHILL
 VISIBILITY, PRESSURE = WeatherVariable.VISIBILITY, WeatherVariable.STATION_PRESSURE
+HUMIDITY = WeatherVariable.RELATIVE_HUMIDITY
+# Temperature, humidity and pressure far outside the synthetic record's, so writing them into
+# an hour changes every value of that hour.
+OUTLYING_COVARIATES = [50.0, 1.0, 105.0]
 
 
 def forecasting_settings() -> config.ForecastingConfig:
@@ -559,11 +572,18 @@ def test_networks_have_the_published_size_and_one_output_per_class(build, parame
     assert model.output_shape == (None, len(RainfallClass))
 
 
-@pytest.fixture(scope="module", params=["lstm", "cnn"])
-def trained_twice(request, dataset):
+@pytest.fixture(scope="module", params=["lstm", "cnn", "multivariate_lstm"])
+def trained_twice(request, records, dataset):
     """The same network trained twice with the same seed."""
-    train = {"lstm": stages.train_lstm, "cnn": stages.train_cnn}[request.param]
-    return [train(dataset, SMALL_NETWORK, RANDOM_STATE) for _ in range(2)]
+    _, clean = records
+    train = {
+        "lstm": lambda: stages.train_lstm(dataset, SMALL_NETWORK, RANDOM_STATE),
+        "cnn": lambda: stages.train_cnn(dataset, SMALL_NETWORK, RANDOM_STATE),
+        "multivariate_lstm": lambda: stages.train_multivariate_lstm(
+            stages.prepare_multivariate_dataset(clean, dataset), SMALL_NETWORK, RANDOM_STATE
+        ),
+    }[request.param]
+    return [train() for _ in range(2)]
 
 
 def test_seeded_training_repeats_bit_for_bit(trained_twice):
@@ -653,6 +673,246 @@ def test_forest_tables_are_numbered_like_the_network_tables(dataset):
         "08_random_forest/03_confusion_matrix.csv",
         "08_random_forest/04_classification_report.csv",
     ]
+
+
+# --- 09 multivariate LSTM -----------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def multivariate(records, dataset):
+    _, clean = records
+    return stages.prepare_multivariate_dataset(clean, dataset)
+
+
+def training_hours(dataset) -> int:
+    """The analysed hours the training windows read: up to the last training window's end."""
+    return len(dataset.train) + SEQUENCE_LENGTH - 1
+
+
+def covariate_positions(hourly: pd.DataFrame) -> list[int]:
+    return [hourly.columns.get_loc(covariate) for covariate in COVARIATES]
+
+
+def test_covariate_windows_hold_the_channels_of_the_hours_each_class_window_reads(multivariate):
+    channels = covariate_channels(multivariate.hourly, multivariate.scales)
+
+    windows = [multivariate.windows(split) for split in Split]
+
+    assert [len(split) for split in windows] == [
+        len(split) for split in multivariate.classes.splits.values()
+    ]
+    every_window = np.concatenate(windows)
+    expected = np.stack([channels[i : i + SEQUENCE_LENGTH] for i in range(len(every_window))])
+    np.testing.assert_array_equal(every_window, expected)
+
+
+def test_a_covariate_window_never_reads_its_target_hour(records, dataset, multivariate):
+    _, clean = records
+    hourly = clean.hourly.copy()
+    # The first test window's target hour; no training window reads it, so the scales stay.
+    first_test_target = len(dataset.train) + len(dataset.validation) + SEQUENCE_LENGTH
+    hourly.iloc[first_test_target, covariate_positions(hourly)] = OUTLYING_COVARIATES
+
+    changed = build_multivariate_dataset(hourly, dataset)
+
+    before, after = multivariate.windows(Split.TEST), changed.windows(Split.TEST)
+    assert changed.scales == multivariate.scales
+    np.testing.assert_array_equal(after[0], before[0])
+    assert not np.array_equal(after[1], before[1])
+
+
+def test_covariates_are_standardised_on_the_hours_the_training_windows_read(
+    records, dataset, multivariate
+):
+    _, clean = records
+    read = clean.hourly.iloc[: training_hours(dataset)]
+
+    assert [scale.covariate for scale in multivariate.scales] == list(COVARIATES)
+    for scale in multivariate.scales:
+        values = read[scale.covariate].to_numpy()
+        assert (scale.mean, scale.std, scale.observed_training_hours) == (
+            np.nanmean(values),
+            np.nanstd(values),
+            np.count_nonzero(~np.isnan(values)),
+        )
+
+
+def test_hours_no_training_window_reads_change_neither_the_scaling_nor_the_training_windows(
+    records, dataset, multivariate
+):
+    _, clean = records
+    hourly = clean.hourly.copy()
+    later, columns = slice(training_hours(dataset), None), covariate_positions(hourly)
+    hourly.iloc[later, columns] = 10 * hourly.iloc[later, columns].to_numpy() + 100
+    hourly.iloc[training_hours(dataset) :: 7, columns] = np.nan
+
+    changed = build_multivariate_dataset(hourly, dataset)
+
+    assert changed.scales == multivariate.scales
+    assert changed.windows(Split.TRAIN).tobytes() == multivariate.windows(Split.TRAIN).tobytes()
+    assert not np.array_equal(changed.windows(Split.TEST), multivariate.windows(Split.TEST))
+
+
+def test_the_last_hour_a_training_window_reads_shapes_the_scaling(records, dataset, multivariate):
+    _, clean = records
+    hourly = clean.hourly.copy()
+    hourly.iloc[training_hours(dataset) - 1, covariate_positions(hourly)] = OUTLYING_COVARIATES
+
+    changed = build_multivariate_dataset(hourly, dataset)
+
+    for new, old in zip(changed.scales, multivariate.scales, strict=True):
+        assert new.mean != old.mean
+
+
+def test_a_missing_covariate_is_the_training_mean_and_flagged():
+    nan = np.nan
+    hourly = pd.DataFrame(
+        {TEMPERATURE: [1.0, nan], HUMIDITY: [nan, 50.0], PRESSURE: [100.0, 101.0]}
+    )
+    scales = (
+        CovariateScale(TEMPERATURE, mean=2.0, std=4.0, observed_training_hours=10),
+        CovariateScale(HUMIDITY, mean=70.0, std=10.0, observed_training_hours=10),
+        CovariateScale(PRESSURE, mean=100.5, std=0.5, observed_training_hours=10),
+    )
+
+    channels = covariate_channels(hourly, scales)
+
+    # Standardised temperature, humidity and pressure, then their missing flags.
+    assert channels.tolist() == [
+        [-0.25, 0.0, -1.0, 0.0, 1.0, 0.0],
+        [0.0, -2.0, 1.0, 1.0, 0.0, 0.0],
+    ]
+    assert channels.dtype == np.float32
+
+
+@pytest.mark.parametrize(
+    ("value", "observed"),
+    [(np.nan, "0"), (100.0, r"\d+"), (101.3, r"\d+")],
+    # 101.3 has an inexact floating-point mean, so its standard deviation is about 1e-14, not 0.
+    ids=["never observed", "constant", "constant with an inexact mean"],
+)
+def test_a_covariate_never_observed_or_constant_in_the_training_hours_is_refused(
+    records, dataset, value, observed
+):
+    _, clean = records
+    hourly = clean.hourly.copy()
+    hourly.iloc[: training_hours(dataset), hourly.columns.get_loc(PRESSURE)] = value
+
+    with pytest.raises(
+        ValueError,
+        match=rf"^station_pressure has fewer than two distinct values in the {observed} hours "
+        r"of the training windows that observe it; it cannot be standardised\.$",
+    ):
+        build_multivariate_dataset(hourly, dataset)
+
+
+def test_a_scale_that_cannot_standardise_is_refused():
+    with pytest.raises(
+        ValueError,
+        match=r"^station_pressure was observed in 10 hours of the training windows with "
+        r"standard deviation 0\.0; it cannot be standardised\.$",
+    ):
+        CovariateScale(PRESSURE, mean=100.0, std=0.0, observed_training_hours=10)
+
+
+@pytest.mark.parametrize(
+    "mismatch",
+    [
+        lambda hourly: hourly.drop(hourly.index[len(hourly) // 2]),
+        # The targets' hours still match; only the first window's hours run backwards.
+        lambda hourly: hourly.iloc[
+            [*reversed(range(SEQUENCE_LENGTH)), *range(SEQUENCE_LENGTH, len(hourly))]
+        ],
+    ],
+    ids=["an hour missing", "the first hours out of time order"],
+)
+def test_hours_other_than_those_the_class_windows_were_cut_from_are_refused(
+    records, dataset, mismatch
+):
+    _, clean = records
+
+    with pytest.raises(ValueError, match="The hours are not the ones the class windows were cut"):
+        build_multivariate_dataset(mismatch(clean.hourly), dataset)
+
+
+def test_covariate_windows_are_read_only_float32(dataset, multivariate):
+    windows = multivariate.windows(Split.TRAIN)
+
+    assert windows.dtype == np.float32
+    assert windows.shape == (len(dataset.train), SEQUENCE_LENGTH, COVARIATE_CHANNELS)
+    with pytest.raises(ValueError, match="read-only"):
+        windows[0, 0, 0] = 1.0
+
+
+def published_layer_configs(model: keras.Model) -> list[dict]:
+    """The settings of each layer of a kind the published LSTM has, in order, names excluded."""
+    kinds = (keras.layers.Embedding, keras.layers.LSTM, keras.layers.Dropout, keras.layers.Dense)
+    return [
+        {key: value for key, value in layer.get_config().items() if key != "name"}
+        for layer in model.layers
+        if isinstance(layer, kinds)
+    ]
+
+
+def test_multivariate_lstm_is_the_published_lstm_with_the_covariates_beside_each_code():
+    model = neural_networks.build_multivariate_lstm(PUBLISHED_SEQUENCE_LENGTH)
+    published = neural_networks.build_lstm(PUBLISHED_SEQUENCE_LENGTH)
+
+    assert model.count_params() == MULTIVARIATE_LSTM_PARAMETERS
+    assert model.output_shape == (None, len(RainfallClass))
+    assert [tensor.name for tensor in model.inputs] == ["class_codes", "covariates"]
+    first_lstm = next(layer for layer in model.layers if isinstance(layer, keras.layers.LSTM))
+    # The embedded code and six covariate channels, into the four gates of 50 units.
+    assert tuple(first_lstm.cell.kernel.shape) == (7, 200)
+    assert published_layer_configs(model) == published_layer_configs(published)
+
+
+def test_the_multivariate_lstm_is_scored_on_the_lstm_test_windows(dataset, multivariate):
+    lstm = stages.train_lstm(dataset, SMALL_NETWORK, RANDOM_STATE)
+
+    result = stages.train_multivariate_lstm(multivariate, SMALL_NETWORK, RANDOM_STATE)
+
+    columns = [TIME_INDEX, "actual"]
+    pd.testing.assert_frame_equal(
+        result.tables()["09_multivariate_lstm/02_test_predictions.csv"][columns],
+        lstm.tables()["06_lstm/02_test_predictions.csv"][columns],
+    )
+
+
+def test_multivariate_dataset_tables_give_the_scaling_imputation_and_hours(records, multivariate):
+    _, clean = records
+
+    tables = stages.multivariate_dataset_tables(multivariate)
+
+    scaling = tables["09_multivariate_lstm/05_covariate_scaling.csv"]
+    assert list(scaling.columns) == ["covariate", "mean", "std", "observed_training_hours"]
+    assert scaling["covariate"].tolist() == list(COVARIATES)
+    imputed = tables["09_multivariate_lstm/06_imputed_covariates.csv"]
+    assert list(imputed.columns) == ["split", "covariate", "windows", "windows_with_imputed_hours"]
+    assert len(imputed) == len(Split) * len(COVARIATES)
+    hourly = tables["09_multivariate_lstm/07_hourly_covariates.csv"]
+    assert list(hourly.columns) == [TIME_INDEX, *COVARIATES]
+    assert len(hourly) == len(clean.hourly)
+
+
+def test_imputed_windows_are_the_windows_that_read_a_missing_hour(records, dataset, multivariate):
+    _, clean = records
+    expected, start = [], 0
+    for split, windows in dataset.splits.items():
+        for covariate in COVARIATES:
+            missing = clean.hourly[covariate].isna().to_numpy()
+            reads_missing = [
+                missing[i : i + SEQUENCE_LENGTH].any() for i in range(start, start + len(windows))
+            ]
+            expected.append((str(split), str(covariate), len(windows), sum(reads_missing)))
+        start += len(windows)
+
+    table = stages.multivariate_dataset_tables(multivariate)[
+        "09_multivariate_lstm/06_imputed_covariates.csv"
+    ]
+
+    assert list(table.itertuples(index=False, name=None)) == expected
+    assert table["windows_with_imputed_hours"].sum() > 0  # the synthetic record has gaps
 
 
 # --- evaluation ---------------------------------------------------------------------------------

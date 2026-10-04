@@ -14,16 +14,21 @@ The diagram is [paper/figures/framework.png](../paper/figures/framework.png).
 
 This page states the formulas the code implements and maps them to the modules. Where the
 code keeps a choice of the original notebooks that deserves a warning, the warning is here
-too (Section 10). The paper is the authority on the published framework. It is not stored in
-this repository, but `scripts/verify_paper.py` checks its data-dependent numbers against a
-run and `scripts/paper_figures.py` redraws its figures from one.
+too (Section 10), together with the caveats of the multivariate LSTM. The paper is the
+authority on the published framework. It is not stored in this repository, but
+`scripts/verify_paper.py` checks its data-dependent numbers against a run and
+`scripts/paper_figures.py` redraws its figures from one.
 
-The repository also includes two extensions from the companion multivariate project, neither
-of which is in the paper:
+The repository also includes extensions that are not in the paper. Two come from the
+companion multivariate project:
 - two more classifiers, a 1-D CNN and a random forest, trained on the same sequences;
 - a Spearman dependence analysis of the station's weather variables during wet hours.
 
-No classifier reads a weather variable other than the precipitation classes.
+The third is this repository's own: a multivariate LSTM (stage 09, Section 7), the published
+LSTM reading three weather variables beside the classes.
+
+Only the multivariate LSTM (stage 09, not in the paper) reads weather variables; the other
+classifiers read the classes alone.
 
 Implemented in: `src/workflow.py` (stage order), `src/helpers/stages.py` (one function per
 stage).
@@ -161,8 +166,8 @@ one-hot vectors.
 
 **Forest.** The forest applies the same weights through `class_weight="balanced"`.
 
-Implemented in: `sequence_dataset.balanced_class_weights`, `neural_networks.train_network`,
-`random_forest.train_random_forest`.
+Implemented in: `sequence_dataset.balanced_class_weights`, `neural_networks.train_network`
+and `train_multivariate_network` (both through `_fit`), `random_forest.train_random_forest`.
 
 ## 7. The classifiers
 
@@ -201,9 +206,75 @@ That gives 17,028 parameters. The original added the channel axis to the data; t
 it with a `Reshape` layer, so both networks read the same windows. The results are
 bit-identical.
 
-**Training (both networks).** The optimizer is Adam with Keras defaults, and the loss is the
-weighted categorical cross-entropy of Section 6. Training runs for `epochs` epochs (200) with
-`batch_size` windows per batch (LSTM 25, CNN 100):
+**Multivariate LSTM (this repository, not in the paper).** It is the published LSTM, except
+that at each hour of the window it also reads three weather covariates beside the embedded
+code: temperature [°C], relative humidity [%] and station pressure [kPa]
+(`weather_covariates.COVARIATES`; Section 9 gives the choice). Let $x_{t,v}$ be covariate $v$
+at analysed hour $t$, read at the end of the hour labelled $t$ (Section 2). Each covariate is
+standardised with the mean and the population standard deviation (ddof 0, as scikit-learn's
+`StandardScaler`) of its observed values in the hours the training windows read,
+$t_1, \dots, t_{n_{\text{train}}+L-1}$:
+
+$$\mathcal T_v = \{t_j : j \le n_{\text{train}} + L - 1,\ x_{t_j,v}\ \text{observed}\},\qquad
+\mu_v = \frac{1}{|\mathcal T_v|}\sum_{t \in \mathcal T_v} x_{t,v},\qquad
+\sigma_v = \sqrt{\frac{1}{|\mathcal T_v|}\sum_{t \in \mathcal T_v} (x_{t,v} - \mu_v)^2}.$$
+
+Every analysed hour then gets a standardised value and a missing-value flag per covariate:
+
+$$\tilde z_{t,v} = \begin{cases}
+(x_{t,v} - \mu_v)/\sigma_v & x_{t,v}\ \text{observed},\\
+0 & x_{t,v}\ \text{missing},
+\end{cases}\qquad
+m_{t,v} = \begin{cases}
+0 & x_{t,v}\ \text{observed},\\
+1 & x_{t,v}\ \text{missing}.
+\end{cases}$$
+
+A missing value is thus the training mean, and its flag marks it. The standardisation is
+computed in float64 and the six channels enter the network as float32. In place of
+$x_\tau = e(k_\tau)$, hour $\tau$ of the window is
+
+$$u_\tau = \bigl(e(k_\tau),\ \tilde z_{\tau,T},\ \tilde z_{\tau,RH},\ \tilde z_{\tau,P},
+\ m_{\tau,T},\ m_{\tau,RH},\ m_{\tau,P}\bigr) \in \mathbb R^7, \qquad \tau = i, \dots, i+L-1,$$
+
+where $\tilde z_{\tau,v}$ stands for $\tilde z_{t_\tau,v}$. Every later layer is the published
+one, with the cell equations above applied to $u_\tau$, so the first layer's $W_i$, $W_f$,
+$W_o$ and $W_g$ have 7 columns instead of 1. That gives 32,008 parameters: embedding 4, LSTM
+$4 \cdot 50 \cdot (7 + 50 + 1) = 11{,}600$ and 20,200, dense 204. The published LSTM is the
+special case in which the six covariate columns of those four matrices are zero.
+
+- **No later value enters a window.** Window $i$ reads the covariates of hours
+  $t_i, \dots, t_{i+L-1}$, the hours whose codes it reads, and never those of its target hour
+  $t_{i+L}$. The latest reading, at $t_{i+L-1}$, is no later than $t_{i+L} - 1$ h, the start
+  of the hour whose precipitation is the target.
+- **No validation or test target, and no hour only validation or test windows read, shapes
+  the scaling.** The last training window reads
+  $t_{n_{\text{train}}+L-1}$. The next hour, $t_{n_{\text{train}}+L}$ (2023-03-07 01:00 on
+  the shipped record), is the last training target and is also read by validation windows;
+  every later hour is read or forecast only by validation and test windows. All of them are
+  left out.
+- **Shipped record.** The scaling hours are the first 70,097 analysed hours, 2013-12-10 16:00
+  to 2023-03-07 00:00 LST:
+
+| Covariate | $\mu_v$ | $\sigma_v$ | $\lvert\mathcal T_v\rvert$ |
+|---|---:|---:|---:|
+| temperature [°C] | 9.104637 | 10.837995 | 70,007 |
+| relative humidity [%] | 73.198197 | 17.445174 | 67,105 |
+| station pressure [kPa] | 100.382280 | 0.757588 | 70,076 |
+
+A covariate never observed, or constant, in the scaling hours cannot be standardised, and the
+code raises before training. It counts distinct observed values rather than testing
+$\sigma_v > 0$, because a constant whose floating-point mean is inexact gives
+$\sigma_v \approx 10^{-14}$. It also raises when the hours run out of time order, or when
+the hours after the first $L$ are not the windows' targets. Each run saves the table above
+as `09_multivariate_lstm/05_covariate_scaling.csv`. The multivariate LSTM is scored like the other networks (Section 8), on the same 8,759 test
+windows.
+
+**Training (all three networks).** The optimizer is Adam with Keras defaults, and the loss is
+the weighted categorical cross-entropy of Section 6. Training runs for `epochs` epochs (200)
+with `batch_size` windows per batch (LSTM 25, CNN 100). The multivariate LSTM has no training
+settings of its own: it takes the LSTM's `epochs` and `batch_size`, so both LSTMs train on
+the same schedule. Its validation windows carry their covariates too. For every network:
 - Keras shuffles the training windows between epochs.
 - The validation windows are scored after every epoch and used for nothing else. There is no
   early stopping, and the final epoch's weights are kept.
@@ -217,7 +288,9 @@ These metrics are not the per-class scores of Section 8.
 **Seeding.** Right before building each network, the code enables TensorFlow's op
 determinism and seeds Python, NumPy and TensorFlow with `random_state` (42). The initial
 weights, the shuffling and the dropout masks then repeat bit for bit with the pinned package
-versions. The original networks were unseeded.
+versions. The original networks were unseeded. The two LSTMs share the seed, but the
+multivariate LSTM's first-layer input weights have another shape, so its initial weights are
+not the published LSTM's.
 
 **Random forest (multivariate project).** A scikit-learn `RandomForestClassifier`:
 - `n_estimators` trees (100), with `class_weight="balanced"` and `random_state` 42;
@@ -229,8 +302,12 @@ training windows only, and the validation windows are unused, as in the original
 the class with the highest mean tree probability.
 
 Implemented in: `neural_networks.py` (`make_deterministic`, `build_lstm`, `build_cnn`,
-`train_network`, `predict_probabilities`), `random_forest.py`, `stages.train_lstm`,
-`train_cnn`, `fit_random_forest`.
+`build_multivariate_lstm`, `train_network`, `train_multivariate_network`,
+`predict_probabilities`, `predict_multivariate_probabilities`), `random_forest.py`,
+`weather_covariates.py` (`COVARIATES`, `CovariateScale`, `build_multivariate_dataset`,
+`training_window_hours`, `covariate_channels`, `MultivariateDataset.windows`),
+`stages.train_lstm`, `train_cnn`, `fit_random_forest`, `prepare_multivariate_dataset`,
+`train_multivariate_lstm`.
 
 ## 8. Evaluation
 
@@ -297,15 +374,82 @@ The same six strong pairs appear in R and in the store-based record:
   direction). The reason is that ECCC's climate-hourly service reports different wind values
   from the bulk files in 44 wet hours; [migration.md](migration.md) lists them.
 
-The analysis is descriptive: no model uses these variables.
+Stage 03 is descriptive and does not choose stage 09's covariates: its correlations include
+the test period.
 
 Implemented in: `weather_dependence.spearman_dependence`, `stages.assess_weather_dependence`,
 `dependence_tables`; the heatmap and pairs panel in `notebooks/analysis.ipynb`.
 
-## 10. Caveats kept from the published framework
+### Which variables the multivariate LSTM reads
 
-These choices are part of the published results, so the code keeps them. They are stated
-here so that nobody reads more into the results than the method supports.
+The multivariate LSTM (Section 7) reads temperature, relative humidity and station pressure.
+The facts behind the choice are counted over the 87,615 analysed hours of the shipped record.
+The training windows read the first 70,097 of them. The validation and test windows read
+17,548, from the 70,067th to the last but one; the training windows also read the first 31
+of these.
+
+| Variable | Missing hours | In hours training windows read | In hours validation or test windows read | Read |
+|---|---:|---:|---:|---|
+| temperature | 90 | 90 | 0 | yes |
+| relative humidity | 2,992 | 2,992 | 0 | yes |
+| station pressure | 21 | 21 | 0 | yes |
+| dew point | 2,992 | 2,992 | 0 | no |
+| wind speed | 118 | 21 | 97 | no |
+| wind direction | 18,785 | 14,491 | 4,302 | no |
+| humidex | 73,862 | 59,055 | 14,837 | no |
+| wind chill | 72,875 | 57,759 | 15,142 | no |
+| visibility | 87,615 | 70,097 | 17,548 | no |
+| precipitation (mm) | 0 | 0 | 0 | no |
+
+- **Dew point** is fixed by temperature and relative humidity, and is missing in exactly the
+  same 2,992 hours as relative humidity. The Magnus formula,
+  $RH = 100\,\exp\!\bigl(\tfrac{a T_d}{b + T_d}\bigr) / \exp\!\bigl(\tfrac{a T}{b + T}\bigr)$ with
+  $a = 17.625$ and $b = 243.04$ °C, reproduces the reported relative humidity within 1.16
+  percentage points (0.29 on average) in the 84,593 analysed hours where all three are
+  observed.
+- **Humidex and wind chill** are ECCC indices computed from temperature and dew point, and
+  from temperature and wind speed. ECCC reports them only when they apply: in the analysed
+  hours, humidex only at 20 °C or above and when it reaches 25, and wind chill only at 0 °C
+  or below and when the wind blows. A missing value therefore mostly marks the weather, not
+  a gap. Of the 2,956 hours at 20 °C or above without a humidex, 2,582 have a computed
+  humidex below 25 and 374 have no dew point; all 3,334 hours at 0 °C or below without a
+  wind chill are calm. Rounding ECCC's humidex formula reproduces all 13,753 reported
+  values.
+- **Visibility** is never reported at this automatic station.
+- **Wind.** Speed is missing in 97 hours the test windows read, all in October 2024 and all
+  with a direction; 151 of the 8,759 test windows read one. It is missing in only 21 hours the
+  training windows read, too few to teach a missing-value flag what to do with 97 test hours.
+  Direction is an angle, missing in all 18,633 calm hours (speed 0) and in 131 hours at
+  1 km/h from July to November 2018. A design-time screen inside the training windows
+  (multinomial logistic regression on the class history plus covariates, four expanding
+  blocked folds; its scripts were not archived) found no gain from wind beyond the three
+  covariates read.
+- **Precipitation** in millimetres is left out: the classes already encode it, and leaving
+  the amounts out keeps the weather the only difference from the published LSTM.
+
+So no validation or test window reads a filled value. The 3,103 filled hour-values all lie in
+the hours the training windows read.
+
+**Specified extension, not implemented: wind as a vector.** With speed $s$ and the direction
+$\theta$ the wind blows from (degrees true), the eastward and northward components are
+$u = -s \sin\theta$ and $v = -s \cos\theta$, with $(u, v) = (0, 0)$ when calm ($s = 0$), and
+missing when $s$ is missing or when $\theta$ is missing at $s > 0$. On the shipped record the
+vector would be missing in 152 hours the training windows read and in the 97 test hours above.
+Adding it means deriving $u$ and $v$ from the analysed hours' speed and direction in
+`build_multivariate_dataset`, naming them with a covariate type beside `WeatherVariable`
+(which `COVARIATES` and `CovariateScale` hold now), and adding them to `COVARIATES`. The
+channels, the scaling and tables 05–07 follow `COVARIATES`.
+
+Implemented in: `weather_covariates.COVARIATES`, whose comment lists each variable left out
+and why.
+
+## 10. Caveats
+
+The first list holds choices that are part of the published results, so the code keeps
+them. The second holds the multivariate LSTM's. They are stated here so that nobody reads
+more into the results than the method supports.
+
+**Kept from the published framework.**
 
 - **Windows span gaps.** Missing hours are dropped, not filled, so a window's 32 codes are
   32 consecutive *analysed* hours, and its target is the next analysed hour.
@@ -333,6 +477,28 @@ here so that nobody reads more into the results than the method supports.
   as R did. The classification drops them.
 - **The published LSTM run was not seeded.** Its figures cannot be reproduced exactly (see
   [../paper/REPRODUCE.md](../paper/REPRODUCE.md)).
+
+**The multivariate LSTM (stage 09).**
+
+- **Filled values reach only training windows.** On the shipped record, 5,753 of the 70,066
+  training windows read at least one filled value (922 a temperature, 4,984 a relative
+  humidity, 83 a station pressure), and no validation or test window does. The longest gap is
+  relative humidity's: 1,926 consecutive analysed hours, from 2018-01-21 22:00 to 2018-04-12
+  09:00 LST, too long to fill forwards or to interpolate. A later revision of the store could
+  put missing values in validation or test hours; each run counts the windows that read one in
+  `09_multivariate_lstm/06_imputed_covariates.csv`.
+- **Windows span gaps.** The covariates of a window that crosses missing hours jump exactly as
+  its codes do. Of the 2,924 windows above, 2,837 read hours on both sides of a gap; the
+  other 87 cross one only between their last hour and their target.
+- **One seed.** The two LSTMs share `random_state`, but their initial weights differ (Section
+  7), and each is trained once. The test split has 27 2-sigma and 35 3-sigma windows, so one
+  window moves the recall of those classes by 3.7 and 2.9 points. One run of each cannot show
+  whether the covariates help.
+- **Limits from the whole record.** The class channel's outlier bound and sigma limits use the
+  test period, as for the published LSTM; the covariates' scaling does not. Both LSTMs are
+  affected alike.
+- **One station.** The covariates were chosen on this station's record. A station whose record
+  never observes one of them in the training hours is refused rather than read.
 
 ## 11. References
 

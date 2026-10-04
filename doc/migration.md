@@ -6,6 +6,7 @@ Nothing was committed during the work. This page records:
 - the sources and where every original file and notebook function went;
 - the history of the data sources;
 - the findings, the intended differences and the numerical validation;
+- stage 09, the multivariate LSTM, added afterwards on 2026-10-04;
 - what was not done.
 
 The check scripts named below (`verify/…`, `baseline/…`, `db_work/…`) ran from the
@@ -114,7 +115,9 @@ the forest, and gives the two plotting helpers a `hot_encoding` flag.
   - Its calling cells fail (`TypeError: clean_data() got an unexpected keyword argument
     'rain_col'`), and it trains nothing new.
 
-  The analysis it aimed at is the R script's, which stage 03 ports.
+  The analysis it aimed at is the R script's, which stage 03 ports. Stage 09, the
+  multivariate LSTM, is a new design, not a port of this notebook, which trained nothing new
+  (see [Stage 09](#stage-09-multivariate-lstm-2026-10-04)).
 - **mlflow and seaborn.** Run folders replace mlflow tracking, and the plots use matplotlib.
 - **The R session files** `.RData` and `.Rhistory`, and `Rplot.pdf` (see above).
 - **The derived `rainfall_data.csv` and `.xlsx`.**
@@ -569,7 +572,7 @@ The two independent reviews raised these points against the ported code.
 | An empty path was accepted as `.` | Fixed: empty and `.` paths are refused |
 | A one-field wrapper around `WeatherDependence` | Removed |
 | Precipitation stored twice for the class table | Removed: the table holds classes only |
-| Two ways to name a model's folder | Unified. The final review found the forest's field always equal to `FOREST_FOLDER`, so only `NetworkResult` has a `folder` field now (`LSTM_FOLDER` or `CNN_FOLDER`) |
+| Two ways to name a model's folder | Unified. The final review found the forest's field always equal to `FOREST_FOLDER`, so only `NetworkResult` has a `folder` field now (`LSTM_FOLDER` or `CNN_FOLDER`, and since stage 09 `MULTIVARIATE_LSTM_FOLDER`) |
 | Magic strings for series names; `describe` returned a dict | Fixed: `RecordSeries` and `DescriptiveStatistics` |
 | Probability column names made in two places | Fixed: one mapping, now `stages.PROBABILITY_COLUMNS` beside the table it names (at first a `RainfallClass` property) |
 | An empty table was skipped | Fixed: written header-only |
@@ -628,9 +631,10 @@ UTC; the database's ingestion report gives the same checks in UTC, where the eve
 
 #### Official full run against the live store
 
-The author ran the shipped configuration unchanged (`python src/workflow.py`) on
-2026-10-03 EDT: run `Extreme rainfall forecasting -- 20261003_234741 -- 7091`, status
-`completed`, 114.16 min on an Apple M1 Max.
+The author ran the configuration shipped at the time, before stage 09, unchanged
+(`python src/workflow.py`) on 2026-10-03 EDT: run
+`Extreme rainfall forecasting -- 20261003_234741 -- 7091`, status `completed`, 114.16 min
+on an Apple M1 Max.
 - **Data.** Its `data_sources` name the live snapshots: climate-hourly
   `snap_79a496ff47a1448da3a09bbda6a7ce94`, HLY01 `snap_07ef2a40d5de49f88031d65d80332550`
   and the inventory `snap_a044db0435784c3fa1adde9467d25bb3`.
@@ -651,10 +655,217 @@ The author ran the shipped configuration unchanged (`python src/workflow.py`) on
   prediction window differs from the published one only by an hour at a few edges. The
   published LSTM figures came from an unseeded run, so they are not expected to match.
 
+## Stage 09: multivariate LSTM (2026-10-04)
+
+On 2026-10-04 a ninth stage was added: the published LSTM, reading three weather covariates
+beside the class codes. It is not in the paper. Three design proposals were written and
+judged, and the judged design was implemented with the departures listed below. The
+proposals, the judgement, the design-time screens and the check script
+(`verify_stage09.py`) ran from that session's scratch folder and are not archived; what
+remains in the repository is the test suite.
+
+### What was added
+
+- **`src/helpers/analysis/weather_covariates.py`** (new): `COVARIATES`, `CovariateScale`,
+  `MultivariateDataset`, `build_multivariate_dataset`, `training_window_hours` and
+  `covariate_channels`.
+- **`neural_networks.py`:** `build_multivariate_lstm`, built with the functional API with
+  inputs named `class_codes` and `covariates`, `train_multivariate_network` and
+  `predict_multivariate_probabilities`. The body of `train_network` moved into `_fit`, which
+  both training functions call; its only edit is that the training and validation inputs
+  became parameters.
+- **`stages.py`:** `MULTIVARIATE_LSTM_FOLDER`, `prepare_multivariate_dataset`,
+  `multivariate_dataset_tables` and `train_multivariate_lstm`. The tail of `_fit_and_score`
+  moved unchanged into `_scored`, which stages 06, 07 and 09 call.
+- **`workflow.run_study`:** the stage-09 block after the forest, and the summary key
+  `multivariate_lstm`.
+- **Configuration:** `analysis.forecasting.multivariate_lstm: {enabled: true}` in
+  `config.yaml` and `MultivariateLstmConfig` in `config.py`.
+- **Tests:** the suite grew from 434 to 466 tests, in `tests/test_stages.py`,
+  `tests/test_workflow_api.py` and `tests/test_config.py`.
+- **Outputs:** `09_multivariate_lstm/` with tables 01–04 named as in `06_lstm`,
+  `05_covariate_scaling.csv`, `06_imputed_covariates.csv`, `07_hourly_covariates.csv` and
+  `model.keras`; [pipeline.md](pipeline.md) describes them.
+
+The formulas are in [theoretical_background.md](theoretical_background.md), Section 7, and
+the evidence for the variables in Section 9.
+
+### Design decisions and why
+
+- **Variables: temperature, relative humidity and station pressure.** None of the three is
+  missing in any hour a validation or test window reads. The others are left out:
+  - dew point is fixed by temperature and relative humidity, and is missing in the same
+    2,992 hours;
+  - humidex and wind chill are ECCC indices of temperature, dew point and wind, reported only
+    in warm or in cold hours;
+  - visibility is never reported;
+  - wind speed is missing in 97 hours the test windows read but in only 21 hours the training
+    windows read, too few to teach its missing-value flag, and a design-time screen inside
+    the training windows found no gain from wind beyond the three kept;
+  - precipitation in millimetres is left out, so that the weather is the only difference
+    from the published LSTM.
+
+  Stage 03's correlations were not used to choose, because they include the test period.
+  The set is a module constant, not a setting: it defines the model as `LSTM_UNITS` does,
+  and a list setting would need rules for which variables are allowed.
+- **Missing values: the training mean and a flag.** A missing value becomes 0 after
+  standardising, and a flag channel per covariate marks it.
+  - Every window the other classifiers read is kept, so all four score the same 8,759 test
+    windows.
+  - No later value fills an earlier one.
+  - Gaps of up to 1,926 consecutive analysed hours (relative humidity, 2018) rule out
+    filling forwards or interpolating.
+  - The flag lets the network discount the 5,753 training windows that read a filled value.
+    On the shipped record no validation or test window reads one.
+- **Scaling on the hours the training windows read.** Each covariate's mean and population
+  standard deviation (ddof 0, as scikit-learn's `StandardScaler`) are taken over its
+  observed values in the first `n_train + L − 1` = 70,097 analysed hours. So no validation or
+  test target, and no hour that only validation or test windows read, shapes the scaling. One
+  proposal also included the next hour, the last training target, which is equally free of
+  leakage; the statistics of the inputs are taken over the inputs instead. With about 70,000
+  hours, ddof 1 would change the standard deviations by less than 1e-5 relative.
+- **The LSTM's training settings.** The configuration section holds `enabled` and nothing
+  else. Stage 09 trains with `lstm.epochs` and `lstm.batch_size`, even when the LSTM itself
+  is disabled, so both LSTMs train on the same schedule and no setting is repeated.
+  `multivariate_lstm.epochs` is refused as an unknown key.
+- **The covariates join at the input.** They are concatenated with the embedded code, so
+  every later layer is the published one, and the published LSTM is the special case of zero
+  covariate weights. The model has 32,008 parameters (published LSTM: 30,808). The inputs are
+  named because Keras matches the arrays it is given to inputs by name.
+- **The hourly covariates are saved** (`07_hourly_covariates.csv`), as the hourly
+  precipitation is in stage 01, so the saved model's inputs can be rebuilt from the run
+  folder alone.
+- **Stage 09 ships enabled.** It is expected to take the run from about 114 to about 215 min
+  on the development Mac. [../paper/REPRODUCE.md](../paper/REPRODUCE.md#regenerating-from-a-new-run)
+  says how to turn it off for the paper's 2-hour run.
+- **Runs saved before stage 09 are refused, by decision.** `completed_run_settings`
+  re-validates a run's saved settings against the strict schema, which now requires
+  `analysis.forecasting.multivariate_lstm`. Every earlier run, the official full run
+  `Extreme rainfall forecasting -- 20261003_234741 -- 7091` included, is refused with
+  "analysis.forecasting.multivariate_lstm Field required" by `verify_paper.py`,
+  `paper_figures.py` and the notebook. The schema was not loosened, and no old provenance
+  file was edited. That run's verification stands as recorded in
+  [Official full run against the live store](#official-full-run-against-the-live-store). The
+  scripts of commit `acb8daf`, the last commit before stage 09, still read it: on 2026-10-04,
+  extracted with `git archive` to a scratch folder, `verify_paper.py` printed ALL PASS on its
+  22 claims. REPRODUCE.md gives the commands.
+
+**Departures from the judged design.**
+1. `weather_covariates.training_window_hours` computes `n_train + L − 1` once, for both the
+   scaling and the stage-09 log line.
+2. `_fit` takes `NetworkInputs`, one array or one array per input name, since it trains both
+   kinds of network.
+3. `_scored` sits in the section shared by the classifier stages, because stages 06, 07 and
+   09 call it.
+4. In `config.yaml` the comment on `multivariate_lstm` is on the two lines above it, to keep
+   lines near 100 characters. It says that the stage trains with the LSTM's settings even
+   when the LSTM is disabled.
+5. `test_the_multivariate_lstm_trains_with_the_lstm_schedule` makes its own run, with the
+   LSTM disabled and its settings at 2 epochs and batch size 128, because in the shared test
+   run the LSTM and the CNN have the same 1-epoch schedule.
+6. Two tests beyond the design: the imputed-window counts are recounted by hand, and the
+   architecture test also compares the embedding layer's configuration.
+
+Items 7–11 came from the review of the implementation:
+
+7. A covariate is refused when it has fewer than two distinct observed values in the hours
+   the training windows read, not when its standard deviation fails `std > 0`: a constant
+   whose floating-point mean is inexact (101.3 kPa, say) has a standard deviation of about
+   1e-14, which the design's check accepted. `CovariateScale` keeps the design's check
+   (`test_a_scale_that_cannot_standardise_is_refused`), and the refusal test gained the
+   101.3 case.
+8. `MultivariateDataset(classes, hourly)` derives its `scales` at construction instead of
+   taking them as an argument, so they cannot disagree with its hours;
+   `build_multivariate_dataset` only selects the covariate columns.
+   `test_a_covariate_window_never_reads_its_target_hour` therefore changes the first test
+   target hour, which no training window reads, through `build_multivariate_dataset`.
+9. `MultivariateDataset` also checks that the hours run in time order. The class windows
+   keep no time of the first L hours, which the design's check skipped; this at least puts
+   them before the first target. The mismatched-hours test gained that case.
+10. Table 06 counts the windows that read a missing hour with
+    `MultivariateDataset.windows_with_imputed_hours`, from the missing hours themselves,
+    instead of slicing the flag channels in `stages.py`, so the channel layout stays in
+    `weather_covariates.py`. The counts are the same.
+11. The notebook's `save` helper now also displays each figure and closes it, so the
+    figures of a run no longer accumulate in memory. The notebook is saved with its outputs
+    cleared, as before; the outputs drawn from run `20261003_234741 -- 7091` that commit
+    `3d769cb` carried are therefore gone from the working tree (git history keeps them), and
+    the current notebook cannot read that run: runs saved before stage 09 are refused (see
+    [Design decisions and why](#design-decisions-and-why)).
+
+### Verification that stages 01–08 are unchanged
+
+- **The moved code.** Before the edit, the 1-epoch probabilities and histories of
+  `train_lstm` and `train_cnn` on the synthetic record were saved. After it, both are equal
+  (`np.array_equal`, `assert_frame_equal`), and the saved set repeated exactly in a second
+  process.
+- **The real record, before and after.** Two runs against the live store, each with the
+  shipped configuration except 2 epochs for the LSTM and the CNN and a scratch results
+  folder:
+  - before: commit `acb8daf` on a clean tree, run `… -- 20261004_134905 -- 42a0`;
+  - after: the stage-09 working tree with the review's changes (departures 7–10), run
+    `… -- 20261004_143842 -- 95f9`. Every CSV file it wrote, stage 09's included, is
+    byte-identical to the first after run's, `… -- 20261004_140045 -- 6298`, made before
+    those changes.
+
+  Both completed and read the same snapshots as the official run: climate-hourly
+  `snap_79a496ff…`, HLY01 `snap_07ef2a40…` and the inventory `snap_a044db04…`. Between them:
+  - all 25 CSV files under `01_` to `08_` are byte-identical (`cmp`);
+  - the summary sections `input_record` to `random_forest` are equal;
+  - the 06 and 07 weights are equal (`get_weights`, 9 and 8 arrays; the `.keras` files hold
+    their save time, so their bytes are not compared), and the 08 `model.joblib` bytes are
+    equal;
+  - the hashed sources differ only in the five intended modules: `neural_networks.py`,
+    `weather_covariates.py`, `config.py`, `stages.py` and `workflow.py`;
+  - `verify_paper.py` on the after run passes 22 of 22 claims.
+- **The official run.** Its hashed sources equal the tree before the change.
+- **In the suite.** `test_the_multivariate_lstm_leaves_every_earlier_output_unchanged` makes
+  the same comparison on the synthetic record, between runs with stage 09 enabled and
+  disabled.
+- **Tooling.** `ruff format --check .` and `ruff check .` are clean. `python -m pytest`, with
+  warnings as errors, gives 466 passed in about 90 s (434 in about 48 s before).
+
+Intended differences: the `09_multivariate_lstm/` folder, the summary key
+`multivariate_lstm`, the parameter `multivariate_lstm.enabled`, the new log lines, the new
+source hashes and the longer run.
+
+**Stage 09 in the 2-epoch after run.**
+- The folder holds tables 01–07 and `model.keras`. Table 02's `time` and `actual` columns
+  equal 06's row for row (8,759 rows), and table 07 holds the 87,615 analysed hours.
+- The scaling equals the design's values: temperature 9.104637 / 10.837995 °C over 70,007
+  hours, relative humidity 73.198197 / 17.445174 % over 67,105, station pressure
+  100.382280 / 0.757588 kPa over 70,076 (mean / standard deviation / observed hours).
+- Training windows that read a filled value: 922 (temperature), 4,984 (relative humidity),
+  83 (station pressure); validation and test: none.
+- The model has 32,008 parameters, with inputs `class_codes` and `covariates`.
+- The saved model, with its inputs rebuilt from the run folder alone, reproduces the saved
+  probabilities exactly, and the rebuilt scaling equals table 05.
+- The log has the four new lines: the standardisation, the training settings, the test
+  scores and the saved model.
+- After 2 epochs, test accuracy 0.8608 and macro F1 0.3658 (the LSTM in the same run: 0.8846
+  and 0.3234); recall 0.905 No-Rainfall, 0.339 1 sigma, 0.370 2 sigma, 0.686 3 sigma. This is
+  a smoke test, not a result.
+- Both LSTMs took 29 to 34 s per epoch.
+
+### Not done yet
+
+- **No full 200-epoch run with stage 09.** There is no stage-09 result yet, and the run time
+  of about 3.6 hours is an estimate. After that run, stages 01–08 are to be compared with the
+  official run as above (`cmp` of every CSV, the summary sections, the 06 and 07 weights, the
+  08 `model.joblib` bytes), and `verify_paper.py` and `paper_figures.py` run on it.
+- **One seed.** Each LSTM is trained once, with seed 42, and their initial weights differ.
+  The test split has 27 2-sigma and 35 3-sigma windows, so one window moves those recalls by
+  3.7 and 2.9 points. Several seeds per model, and paired tests on the shared test windows
+  (McNemar counts, whose p-values the overlapping windows make optimistic), are follow-ups.
+- **The variable choice rests on one station's record.** Wind is specified as a vector but
+  not implemented (theoretical_background.md, Section 9).
+
 ## What was not done
 
 - **One seed only.** Both full runs use seed 42. How much the network scores vary with the
   seed is not measured.
+- **Stage 09 has had no full run;** see
+  [Stage 09: not done yet](#not-done-yet).
 - **The database side is committed but unpublished.**
   - The work is commit `979d171` on the local branch `feature/eccc-climate-hourly`, which is
     not pushed. It starts at `4229b00`, the head of `origin/audit-fixes-2026-08-31`, which is

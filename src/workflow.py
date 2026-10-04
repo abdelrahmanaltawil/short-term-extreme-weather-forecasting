@@ -32,7 +32,8 @@ def run_study(settings: Settings, raw: RawRecord, clean: CleanRecord, save_dir: 
     Args:
         settings: The validated configuration.
         raw: The record as loaded; the dependence stage reads its wet hours before cleaning.
-        clean: The analysed hours every other stage reads.
+        clean: The analysed hours every other stage reads; the multivariate LSTM also reads
+            their weather covariates.
         save_dir: The run directory.
     """
     analysis = settings.analysis
@@ -47,7 +48,7 @@ def run_study(settings: Settings, raw: RawRecord, clean: CleanRecord, save_dir: 
         outputs.update(sigma.tables())
         dataset = stages.prepare_sequences(sigma.classes, forecasting)
         outputs.update(stages.sequence_tables(dataset))
-        lstm = cnn = forest = None
+        lstm = cnn = forest = multivariate_lstm = None
         if forecasting.lstm.enabled:
             lstm = stages.train_lstm(dataset, forecasting.lstm, forecasting.random_state)
             outputs.update(lstm.tables())
@@ -62,6 +63,16 @@ def run_study(settings: Settings, raw: RawRecord, clean: CleanRecord, save_dir: 
             )
             outputs.update(forest.tables())
             postprocessing.save_random_forest(forest.model, save_dir / stages.FOREST_FOLDER)
+        if forecasting.multivariate_lstm.enabled:
+            multivariate_dataset = stages.prepare_multivariate_dataset(clean, dataset)
+            outputs.update(stages.multivariate_dataset_tables(multivariate_dataset))
+            multivariate_lstm = stages.train_multivariate_lstm(
+                multivariate_dataset, forecasting.lstm, forecasting.random_state
+            )
+            outputs.update(multivariate_lstm.tables())
+            postprocessing.save_network(
+                multivariate_lstm.model, save_dir / multivariate_lstm.folder
+            )
     except BaseException:
         try:
             postprocessing.save_data(outputs, save_dir)
@@ -80,6 +91,7 @@ def run_study(settings: Settings, raw: RawRecord, clean: CleanRecord, save_dir: 
         "lstm": lstm.summary() if lstm else None,
         "cnn": cnn.summary() if cnn else None,
         "random_forest": forest.summary() if forest else None,
+        "multivariate_lstm": multivariate_lstm.summary() if multivariate_lstm else None,
     }
 
 
