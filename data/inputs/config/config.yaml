@@ -1,0 +1,29 @@
+# Workflow settings: python src/workflow.py (run from the repository root).
+# Every field is required; these values reproduce the published framework.
+
+data:
+  store_path: ../database/ResearchDataStore  # the research data store (sibling database repository)
+  climate_id: "6153301"         # HAMILTON RBG CS
+  period:                       # local standard time; start inclusive, end exclusive
+    start: "2013-12-10 16:00"   # the first hour the published study observed, and the hour after
+    end: "2025-03-07 00:00"     # its last; the store holds precipitation from 2004-04-19 on
+
+preprocessing:
+  outlier_iqr_multiplier: 29.0  # wet hours above Q3 + multiplier * IQR are removed
+
+analysis:
+  weather_dependence:
+    variables: [temperature, dew_point_temperature, relative_humidity, precipitation,
+                wind_direction, wind_speed, visibility, station_pressure, humidex, wind_chill]
+    strong_correlation: 0.4     # |rho| above this is reported as a strong pair
+
+  forecasting:
+    sequence_length: 32         # hours of classes the models read
+    held_out_fraction: 0.2      # last part of the windows; split in half into validation and test
+    random_state: 42            # seeds network initialisation, shuffling, dropout and the forest
+    lstm: {enabled: true, epochs: 200, batch_size: 25}
+    cnn: {enabled: true, epochs: 200, batch_size: 100}
+    random_forest: {enabled: true, n_estimators: 100}
+
+postprocessing:
+  save_path: data/results

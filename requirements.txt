@@ -1,10 +1,32 @@
-jupyter
-ipykernel
-mlflow
-numpy
-pandas
-seaborn
-matplotlib
-statsmodels
-scikit-learn
-tensorflow
+# Python dependencies for the 3Sigma-STR extreme rainfall forecasting study (Python 3.12).
+
+# Research data store (research_store): every hourly weather variable of the station, and its
+# timezone.
+# Installed editable from the database repository, which must be cloned beside this one.
+-e ../database
+
+# Models and statistics: exact versions reproduce the results; the seeded networks are
+# bit-identical only with the same TensorFlow, Keras and NumPy.
+tensorflow==2.18.0
+keras==3.10.0
+numpy==2.0.2
+scikit-learn==1.7.0
+scipy==1.15.2
+statsmodels==0.14.6
+
+# Hourly record, configuration, and saved run tables and models.
+pandas==2.3.0
+PyYAML==6.0.2
+pydantic==2.13.5
+joblib==1.5.1
+
+# Visualization.
+matplotlib==3.10.8
+
+# Notebook.
+jupyter==1.1.1
+ipykernel==7.3.0
+
+# Development: one formatter/linter and the test suite.
+pytest==9.1.1
+ruff==0.16.8

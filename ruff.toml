@@ -1,0 +1,14 @@
+# One formatter and one linter for the whole tree (doc/software_guidelines.md §1, §6).
+line-length = 100
+target-version = "py312"
+
+[format]
+quote-style = "double"
+
+[lint]
+# E/W: pycodestyle, F: pyflakes, I: import order, B: common bugs, UP: modern syntax.
+select = ["E", "W", "F", "I", "B", "UP"]
+ignore = ["E501"]  # long lines are handled by the formatter
+
+[lint.per-file-ignores]
+"notebooks/**" = ["E402", "F401"]
