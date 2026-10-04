@@ -628,26 +628,33 @@ UTC; the database's ingestion report gives the same checks in UTC, where the eve
 
 #### Official full run against the live store
 
-> **Pending.** The first full run of the shipped configuration (200-epoch LSTM and CNN)
-> against the live store will be recorded here when it finishes: its run folder, its
-> `data_sources`, its duration and the result of `scripts/verify_paper.py`. Nothing is
-> recorded yet.
+The author ran the shipped configuration unchanged (`python src/workflow.py`) on
+2026-10-03 EDT: run `Extreme rainfall forecasting -- 20261003_234741 -- 7091`, status
+`completed`, 114.16 min on an Apple M1 Max.
+- **Data.** Its `data_sources` name the live snapshots: climate-hourly
+  `snap_79a496ff47a1448da3a09bbda6a7ce94`, HLY01 `snap_07ef2a40d5de49f88031d65d80332550`
+  and the inventory `snap_a044db0435784c3fa1adde9467d25bb3`.
+- **Code.** All 20 source files its metadata hashed at start-up equal the files of commit
+  `3d769cb`; the run itself records `5fe87ef` with a dirty tree, because it started before
+  that commit.
+- **Paper.** `PAPER_RUN=<run> python scripts/verify_paper.py` printed ALL PASS on the 22
+  claims.
+- **Results.** Test accuracy 0.8551204475396735 (LSTM), 0.8254366936864939 (CNN) and
+  0.8962210297979222 (forest); macro F1 0.3693 / 0.2807 / 0.3621. LSTM recall: No-Rainfall
+  0.887, 1 sigma 0.516, 2 sigma 0.296, 3 sigma 0.229.
+- **Determinism.** Every model's accuracy, macro F1 and per-class recall equals, to the last
+  digit, a full 200-epoch run of the same code on 2026-09-25 against the scratch store
+  (109.66 min). The two stores held the same data, so the seeded networks repeat across
+  runs and stores.
+- **Figures.** Drawn from the scratch run, the LSTM loss curve follows the published one
+  (about 1.29 falling to about 0.68) with a smoother validation loss, and the 24-hour
+  prediction window differs from the published one only by an hour at a few edges. The
+  published LSTM figures came from an unseeded run, so they are not expected to match.
 
 ## What was not done
 
-- **No full 200-epoch run was made.** Every run in this work used 2 epochs, so the
-  200-epoch LSTM and CNN results of the new code are unknown. The about 2 hours quoted for a
-  full run is an estimate: the 2-epoch runs spent about 30 s on each LSTM epoch and 3 s on
-  each CNN epoch. The official full run's record goes in
-  [Official full run against the live store](#official-full-run-against-the-live-store).
-- **No end-to-end run against the live store is recorded yet.**
-  - The live store holds `eccc_climate_hourly_observations` since 2026-09-28 (see
-    [Live store, 2026-09-28](#live-store-2026-09-28)).
-  - The shipped configuration's record loads from it with the published counts.
-  - Every end-to-end run in this work used a scratch store and a scratch configuration, and
-    the live snapshot IDs differ from the scratch ones.
-  - The live HLY01 is expected to equal the scratch copy, which was built from the same raw
-    files and matched it row for row.
+- **One seed only.** Both full runs use seed 42. How much the network scores vary with the
+  seed is not measured.
 - **The database side is committed but unpublished.**
   - The work is commit `979d171` on the local branch `feature/eccc-climate-hourly`, which is
     not pushed. It starts at `4229b00`, the head of `origin/audit-fixes-2026-08-31`, which is

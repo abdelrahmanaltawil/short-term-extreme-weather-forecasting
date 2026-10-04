@@ -186,9 +186,8 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
    multiplier 29, 32-hour windows, 20 % held out, seed 42, LSTM 200 epochs of batch 25, CNN
    200 epochs of batch 100, and a forest of 100 trees. It saves one run folder under
    `data/results/`.
-   - It takes about 2 hours on an Apple M1 Max, almost all of it the LSTM. In the 2-epoch
-     verification runs each LSTM epoch took about 30 s and each CNN epoch about 3 s.
-   - A full 200-epoch run has not yet been timed with this code.
+   - It takes about 2 hours on an Apple M1 Max, almost all of it the LSTM: the two full
+     runs took 109.66 and 114.16 min.
    - `TF_CPP_MIN_LOG_LEVEL=3` hides TensorFlow's harmless C++ log lines.
 2. **`verify_paper.py`** prints one `[PASS]`/`[FAIL]` line per claim. It exits with status 1
    if any claim fails, and it refuses a run that did not complete. A run without the random
@@ -197,7 +196,8 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
    differed from the shipped configuration only in the epoch counts, the store path and the
    results folder. The live store holds climate-hourly since 2026-09-28. The shipped
    configuration's record loads from it with the published 87,617 observed and 7,132 wet
-   hours. No full run against the live store is recorded yet; its result goes in
+   hours. The full run of the shipped configuration against the live store passed all 22
+   claims; see
    [migration.md](../doc/migration.md#official-full-run-against-the-live-store).
 3. **`paper_figures.py`** redraws the six figures into `paper/figures/`, overwriting the
    published files. Run it only for a deliberate revision, or compare and restore

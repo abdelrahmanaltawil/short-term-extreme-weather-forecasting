@@ -147,8 +147,8 @@ python src/workflow.py  # settings come from data/inputs/config/config.yaml
 ```
 
 Run it from the repository root, because relative paths in the configuration start at the
-working directory. The run takes about 2 hours on an Apple M1 Max, almost all of it the
-200-epoch LSTM; that figure is estimated from 2-epoch runs. It writes one folder:
+working directory. The run takes about 2 hours on an Apple M1 Max (114 min for the
+recorded full run), almost all of it the 200-epoch LSTM. It writes one folder:
 
 ```text
 data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <id>/
