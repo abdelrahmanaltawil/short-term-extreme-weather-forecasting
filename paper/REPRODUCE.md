@@ -240,19 +240,20 @@ saved before stage 09 was added lacks it, so both scripts (and the notebook) sto
 `Extreme rainfall forecasting -- 20261003_234741 -- 7091`. Its verification is already
 recorded: `verify_paper.py` printed ALL PASS on the 22 claims (see
 [migration.md](../doc/migration.md#official-full-run-against-the-live-store)). The schema is
-deliberately not loosened for old runs. To re-check such a run, run the scripts of commit
-`acb8daf`, the last commit before stage 09, from a folder outside the repository; start in
-this repository's root:
+deliberately not loosened for old runs. To re-check such a run, run the scripts of the tag
+`paper-run-7091` (commit `acb8daf`, the last commit before stage 09) from a folder outside the
+repository; start in this repository's root. The folder below is an example: any empty folder
+outside the repository works, and `tar -C` needs it to exist.
 
 ```bash
-mkdir <folder>  # any empty folder outside the repository
-git archive acb8daf src scripts | tar -x -C <folder>
+mkdir -p ~/Developer/paper-run-7091
+git archive paper-run-7091 src scripts | tar -x -C ~/Developer/paper-run-7091
 PAPER_RUN="data/results/Extreme rainfall forecasting -- 20261003_234741 -- 7091" \
-  .venv/bin/python <folder>/scripts/verify_paper.py
+  .venv/bin/python ~/Developer/paper-run-7091/scripts/verify_paper.py
 ```
 
-On 2026-10-04 this printed ALL PASS on the 22 claims for that run. To check the paper with the
-current code, make a new full run.
+On 2026-10-04 this printed ALL PASS on the 22 claims for that run, and again from the tag on
+2026-10-06. To check the paper with the current code, make a new full run.
 
 ## Claims checked
 
