@@ -39,6 +39,7 @@ class RainfallClass(StrEnum):
 
     @classmethod
     def from_code(cls, code: int) -> "RainfallClass":
+        """The class a model's integer code stands for."""
         for rainfall_class, class_code in CLASS_CODES.items():
             if class_code == code:
                 return rainfall_class
@@ -100,7 +101,7 @@ class SigmaLimits:
 
     @property
     def limits(self) -> tuple[float, ...]:
-        """mean + k * std for k = 1..SIGMA_LEVELS [mm]."""
+        """The limits mean + k * std for k = 1..SIGMA_LEVELS [mm]."""
         return tuple(self.wet_mean + k * self.wet_std for k in range(1, SIGMA_LEVELS + 1))
 
     def classify(self, precipitation: pd.Series) -> pd.Series:

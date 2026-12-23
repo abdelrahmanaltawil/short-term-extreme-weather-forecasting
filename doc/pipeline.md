@@ -352,7 +352,8 @@ data/results/Extreme rainfall forecasting -- <YYYYmmdd_HHMMSS> -- <4 hex>/
   names are constants there (`RUN_LOG_FILE`, `EXPERIMENT_PARAMETERS_FILE`,
   `RUN_SUMMARY_FILE`, `RUN_METADATA_FILE`).
 - **Writers.** A summary or metadata value that cannot be saved (NaN, inf) is rejected before
-  the file is opened, so no truncated record is left behind.
+  the file is opened, and each record is written beside its final name and moved into place in
+  one step, so no truncated record is left behind.
 
 ## Inputs from the store
 
@@ -547,7 +548,7 @@ recompute. Each has a guarded `main()`, so importing it runs nothing and loads n
 `paper/REPRODUCE.md` gives the command sequence.
 
 `notebooks/analysis.ipynb` plots one completed run: `RUN_DIR`, or the newest completed run
-under `postprocessing.save_path`. It uses `data/inputs/ploting.mplstyle`, which sets
+under `postprocessing.save_path`. It uses `data/inputs/plotting.mplstyle`, which sets
 `text.usetex`, so it too needs LaTeX. It has one section per stage:
 - **01:** the input record and its missing hours.
 - **02:** yearly and monthly boxplots, the seasonal decomposition (period 24 × 365 rows) and

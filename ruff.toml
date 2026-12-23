@@ -6,9 +6,19 @@ target-version = "py312"
 quote-style = "double"
 
 [lint]
-# E/W: pycodestyle, F: pyflakes, I: import order, B: common bugs, UP: modern syntax.
-select = ["E", "W", "F", "I", "B", "UP"]
-ignore = ["E501"]  # long lines are handled by the formatter
+# E/W: pycodestyle, F: pyflakes, I: import order, B: common bugs, UP: modern syntax,
+# ANN: type hints, D: docstrings.
+select = ["E", "W", "F", "I", "B", "UP", "ANN", "D"]
+ignore = [
+    "E501",  # long lines are handled by the formatter
+    "D105",  # a __post_init__ checks what its class docstring states
+]
+
+[lint.pydocstyle]
+convention = "google"
 
 [lint.per-file-ignores]
-"notebooks/**" = ["E402", "F401"]
+"notebooks/**" = ["E402", "F401", "ANN", "D"]
+"tests/**" = ["ANN", "D"]
+# tables() and summary() of the stage records are described once, in the module docstring.
+"src/helpers/stages.py" = ["D102"]

@@ -1,14 +1,14 @@
-"""The station record: every weather variable from the research data store, joined on the
-local standard hour, then cleaned.
+"""The station record: read from the research data store, then cleaned.
 
-Both steps run before the run folder exists, so an unreadable store or an invalid record
-creates no run. The station inventory gives the station's timezone. ECCC's climate-hourly
-observations give every weather variable but precipitation, which comes from ECCC's HLY01
-archive and is checked against climate-hourly's own. Both hold the same hourly totals wherever
-both have one, but the climate-hourly service no longer returns 310 of the hours the published
-study observed (ECCC has since revised 289 hours of July 2022 to missing and does not serve 21
-others), while HLY01 still equals the published record in every hour. Store variables are
-translated to `WeatherVariable` names here and nowhere else.
+Every weather variable is joined on the local standard hour. Both steps run before the run
+folder exists, so an unreadable store or an invalid record creates no run. The station inventory
+gives the station's timezone. ECCC's climate-hourly observations give every weather variable but
+precipitation, which comes from ECCC's HLY01 archive and is checked against climate-hourly's
+own. Both hold the same hourly totals wherever both have one, but the climate-hourly service no
+longer returns 310 of the hours the published study observed (ECCC has since revised 289 hours
+of July 2022 to missing and does not serve 21 others), while HLY01 still equals the published
+record in every hour. Store variables are translated to `WeatherVariable` names here and nowhere
+else.
 """
 
 from dataclasses import dataclass
@@ -277,13 +277,13 @@ def _standard_utc_offset(
     offsets = set()
     for day in pd.date_range((start - HOUR).normalize(), (end - HOUR).normalize()):
         civil = day.to_pydatetime().replace(tzinfo=zone)
-        shift = civil.dst()
-        if shift is None or abs(shift) > MAX_DAYLIGHT_SHIFT:
+        offset, shift = civil.utcoffset(), civil.dst()
+        if offset is None or shift is None or abs(shift) > MAX_DAYLIGHT_SHIFT:
             raise ValueError(
                 f"{timezone_name} has no determinable standard offset on {day:%Y-%m-%d}; "
                 "refusing to guess local standard time."
             )
-        offsets.add(civil.utcoffset() - shift)
+        offsets.add(offset - shift)
     if len(offsets) != 1:
         hours = sorted(offset / timedelta(hours=1) for offset in offsets)
         raise ValueError(

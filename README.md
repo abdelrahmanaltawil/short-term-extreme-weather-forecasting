@@ -16,7 +16,11 @@ The framework was published at IEEE RTSI 2025:
 
 > A. Altawil, S. Hassini and E. Hassini, "A Framework for Short-Term Forecasting of Extreme
 > Weather Events," 2025 IEEE 9th Forum on Research and Technologies for Society and Industry
-> (RTSI), Tunis, Tunisia, 2025, pp. 238-243, doi: 10.1109/RTSI64020.2025.11212227.
+> (RTSI), Tunis, Tunisia, 2025, pp. 238-243, doi:
+> [10.1109/RTSI64020.2025.11212227](https://doi.org/10.1109/RTSI64020.2025.11212227).
+
+Please cite the paper if you use this code; [CITATION.cff](CITATION.cff) holds the entry. The
+published figures and the record of the published LSTM run are in [paper/](paper/).
 
 The repository also includes the work of the companion project
 [multivariate-extreme-weather-forecasting](https://github.com/abdelrahmanaltawil/multivariate-extreme-weather-forecasting),
@@ -82,70 +86,29 @@ repository documents each dataset's source and terms.
 
 ## Installation
 
-The readers use the `research_store` package and the datasets of the sibling
-[database](https://github.com/abdelrahmanaltawil/database) repository. Keep both
-repositories under the same parent directory; `requirements.txt` installs that sibling in
-editable mode (`-e ../database`).
-
-**Status on 2026-10-04: both repositories are committed locally, but nothing on GitHub can
-run the pipeline yet.**
-- **This repository.** The restructured code is committed on the local branch
-  `restructure/algorithm-template`, which is not pushed. GitHub has only `main` (`5fe87ef`),
-  which holds the original notebook.
-- **The database repository.** The loader calls `research_store.describe`, which is in
-  commit `4229b00`, the head of the database's `audit-fixes-2026-08-31` branch, and not on
-  its `main`. It also needs the `eccc_climate_hourly_observations` dataset and its ingester.
-  Those are commit `979d171` on the local branch `feature/eccc-climate-hourly`, which
-  starts at `4229b00` and is not pushed.
-
-**Today, only the author's machine can install it,** with both checkouts side by side.
-From this repository's root:
+The readers use the `research_store` package of the
+[database](https://github.com/abdelrahmanaltawil/database) repository. Clone both repositories
+under the same parent directory; `requirements.txt` installs the sibling in editable mode
+(`-e ../database`).
 
 ```bash
-git -C ../database status --short --branch  # first line: ## feature/eccc-climate-hourly
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -c "import research_store; research_store.describe('eccc_climate_hourly_observations')"
-```
-
-The last command checks the installed `research_store`: it raises `AttributeError` on a
-checkout without `describe` (the database's `main`) and `KeyError` on one that does not
-declare the dataset.
-
-**For a fresh clone to work, the author must publish both:**
-1. In the database repository, push `feature/eccc-climate-hourly`
-   (`git push -u origin feature/eccc-climate-hourly`), or merge it into `main` and push that.
-2. In this repository, push `restructure/algorithm-template`, or merge it into `main` and
-   push that.
-
-Then a new machine installs with:
-
-```bash
-git clone https://github.com/abdelrahmanaltawil/database.git database
-git -C database checkout feature/eccc-climate-hourly  # skip if the work was merged into main
+git clone https://github.com/abdelrahmanaltawil/database.git
 git clone https://github.com/abdelrahmanaltawil/short-term-extreme-weather-forecasting.git
 cd short-term-extreme-weather-forecasting
-git checkout restructure/algorithm-template  # skip if the work was merged into main
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+python -m pytest
 ```
 
 What each part needs:
-- **Python 3.12.** `requirements.txt` pins TensorFlow, Keras, NumPy, scikit-learn, pandas and
-  the rest exactly. The seeded networks repeat bit for bit only with those versions.
+- **Python 3.12.** `requirements.txt` pins the numerical packages exactly. The seeded networks
+  repeat bit for bit only with those versions.
 - **LaTeX,** for the paper figures and the notebook's figures, which set `text.usetex`.
-- **The data store.** It lives in `../database/ResearchDataStore/`. It is local and is not
-  cloned with the repository. The store must hold the three datasets above for Climate ID
-  6153301.
-  - **The author's store holds all three.** `eccc_climate_hourly_observations` was ingested
-    on 2026-09-28 as snapshot `snap_79a496ff47a1448da3a09bbda6a7ce94`.
-  - **A new machine** must copy the author's store or build its own with the database
-    repository's runbook. Building it includes fetching and ingesting climate-hourly. The
-    store commands run in the database repository root, not in this one.
-  - [paper/REPRODUCE.md](paper/REPRODUCE.md#prerequisite-the-research-data-store) gives the
-    commands.
+- **The data store,** to run the workflow. The tests do not need it. The store lives in
+  `../database/ResearchDataStore/` and Git does not carry it, so a fresh clone cannot run the
+  workflow until the store is copied or built.
+  [paper/REPRODUCE.md](paper/REPRODUCE.md#the-research-data-store) says how.
 
 ## Running it
 
@@ -202,7 +165,7 @@ re-check such a run.
 ├── data/
 │   ├── inputs/
 │   │   ├── config/config.yaml       # the run file: store, station, period and every setting
-│   │   └── ploting.mplstyle         # shared matplotlib style
+│   │   └── plotting.mplstyle         # shared matplotlib style
 │   └── results/                     # one folder per run (ignored)
 ├── doc/
 │   ├── pipeline.md                  # modules, stages, outputs and configuration
@@ -213,7 +176,8 @@ re-check such a run.
 ├── notebooks/analysis.ipynb         # figures from a saved run
 ├── paper/
 │   ├── REPRODUCE.md                 # reproducing the paper's numbers and figures
-│   └── figures/                     # the published figures and the framework diagram
+│   ├── figures/                     # the published figures and the framework diagram
+│   └── published_lstm_run/          # training history and test results of the published LSTM
 ├── scripts/
 │   ├── paper_figures.py             # the six paper figures, from a completed run
 │   └── verify_paper.py              # the published numbers, checked against a completed run
@@ -238,7 +202,8 @@ re-check such a run.
 │           └── evaluation.py            # confusion matrix and classification report
 ├── tests/
 ├── AGENTS.md, CLAUDE.md             # instructions for coding assistants
-├── pytest.ini, ruff.toml
+├── CITATION.cff                     # how to cite the paper
+├── mypy.ini, pytest.ini, ruff.toml
 └── requirements.txt
 
 ../database/
@@ -284,6 +249,7 @@ define that model.
 python -m pytest
 python -m ruff format --check .
 python -m ruff check .
+python -m mypy
 ```
 
 Warnings are treated as errors (`pytest.ini`). The suite has one module per part of the
@@ -294,7 +260,9 @@ pipeline, among them:
 - the stages, against hand computations and the scikit-learn, statsmodels and pandas
   references;
 - the writers;
-- the paper scripts.
+- the paper scripts;
+- the record of the published LSTM run, which must draw the published figures;
+- the links between the documents.
 
 It never opens the live store and never reaches the network. `tests/fake_store.py` serves
 synthetic versions of the three datasets in the store's own schema, including HLY01's

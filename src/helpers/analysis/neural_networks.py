@@ -1,5 +1,4 @@
-"""The LSTM, the CNN and the multivariate LSTM next-hour classifiers: seeding, architectures,
-training and prediction.
+"""The next-hour networks (LSTM, CNN, multivariate LSTM): seeding, architectures and training.
 
 The LSTM and CNN architectures are the published ones (LSTM: 3Sigma-STR, IEEE RTSI 2025; CNN:
 the multivariate project). The multivariate LSTM is this repository's extension, not in the

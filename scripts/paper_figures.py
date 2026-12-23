@@ -10,7 +10,8 @@ directory); it must have completed. The figures set text.usetex, so LaTeX must b
 The class-frequency and sigma-class figures depend only on the data: drawn from a run of the
 published configuration they equal the published PDFs up to the PDF metadata. The published
 LSTM figures come from an unseeded 200-epoch run, so the loss, precision, recall and testing
-figures of a new run have the same styling but different curves.
+figures of a new run have the same styling but different curves. The record of the published
+run is in paper/published_lstm_run/.
 
 Usage:
     PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py

@@ -107,16 +107,16 @@ def main(config_path: str | Path = "data/inputs/config/config.yaml") -> Path:
     clean = preprocessing.clean_record(raw, settings.preprocessing.outlier_iqr_multiplier)
     save_dir = run_support.create_save_dir(Path(settings.postprocessing.save_path), STUDY_NAME)
     # Enough to record a failure that happens while collecting provenance itself.
-    metadata = {
+    metadata: dict[str, object] = {
         "experiment_id": run_support.experiment_id(save_dir),
         "execution_start_time": datetime.now().astimezone().isoformat(),
     }
-    handlers = []
+    handlers: list[logging.Handler] = []
     try:
         handlers = run_support.setup_run_logging(save_dir / run_support.RUN_LOG_FILE)
         postprocessing.save_experiment_parameters(save_dir, settings.snapshot)
         metadata = {
-            **run_support.collect_run_metadata(save_dir, settings.config_path),
+            **run_support.collect_run_metadata(save_dir, Path(config_path)),
             "data_sources": dataclasses.asdict(raw.sources),
         }
         log.info("Configuration: %s", settings.config_path)

@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: If you use this code, please cite the paper.
+title: "3Sigma-STR: Short-Term Forecasting of Extreme Rainfall"
+type: software
+license: MIT
+repository-code: https://github.com/abdelrahmanaltawil/short-term-extreme-weather-forecasting
+authors:
+  - family-names: Altawil
+    given-names: Abdelrahman
+preferred-citation:
+  type: conference-paper
+  title: A Framework for Short-Term Forecasting of Extreme Weather Events
+  authors:
+    - family-names: Altawil
+      given-names: Abdelrahman
+    - family-names: Hassini
+      given-names: Sonia
+    - family-names: Hassini
+      given-names: Elkafi
+  collection-title: >-
+    2025 IEEE 9th Forum on Research and Technologies for Society and Industry (RTSI)
+  conference:
+    name: >-
+      2025 IEEE 9th Forum on Research and Technologies for Society and Industry (RTSI)
+    city: Tunis
+    country: TN
+  publisher:
+    name: IEEE
+  year: 2025
+  start: 238
+  end: 243
+  doi: 10.1109/RTSI64020.2025.11212227

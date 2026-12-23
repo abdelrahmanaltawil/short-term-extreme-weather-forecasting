@@ -79,7 +79,10 @@ def setup_run_logging(log_file: Path) -> list[logging.Handler]:
         The handlers, for `close_run_logging` to release at teardown.
     """
     formatter = logging.Formatter(LOG_FORMAT, LOG_DATE_FORMAT)
-    handlers = [logging.StreamHandler(sys.stdout), logging.FileHandler(log_file, encoding="utf-8")]
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(log_file, encoding="utf-8"),
+    ]
     for handler in handlers:
         handler.setFormatter(formatter)
     for name in RUN_LOGGERS:
@@ -245,7 +248,7 @@ def latest_completed_run(results_dir: Path) -> Path:
             )
     if not started:
         raise FileNotFoundError(f"No completed run in {results_dir}. Run src/workflow.py first.")
-    return max(started, key=started.get)
+    return max(started, key=lambda run_dir: started[run_dir])
 
 
 def _run_metadata(run_dir: Path) -> dict:

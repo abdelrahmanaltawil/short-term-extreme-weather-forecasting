@@ -7,6 +7,7 @@ Nothing was committed during the work. This page records:
 - the history of the data sources;
 - the findings, the intended differences and the numerical validation;
 - stage 09, the multivariate LSTM, added afterwards on 2026-10-04;
+- the publication clean-up of 2026-12-23;
 - what was not done.
 
 The check scripts named below (`verify/…`, `baseline/…`, `db_work/…`) ran from the
@@ -24,7 +25,7 @@ them. What remains in the repository to repeat the checks is the test suite and
 | `algorithm-template` | `6cdeb9f` | Layout, `doc/software_guidelines.md` and the review checklist (§11) |
 | `coordination-paper-draft` | `2dfcbcd` (with its uncommitted working tree) | The closest adaptation of the template. The layout of `workflow.py`, `run_support.py`, `postprocessing.py` and `config.py`, the stage records and the documentation style follow it |
 | `rainfall-runoff-copula-modeling` | read during the work; its branch head moved that day, so no single revision is recorded | ECCC rainfall conventions, reading the research store through `research_store`, and the sibling-repository installation |
-| `database` (research data store) | `4229b00` (the head of `origin/audit-fixes-2026-08-31`, not on `main`) plus commit `979d171` on the local branch `feature/eccc-climate-hourly`, which is not pushed | The `eccc_hly01_observations`, `eccc_station_inventory` and new `eccc_climate_hourly_observations` datasets, and `research_store.describe` |
+| `database` (research data store) | `4229b00` plus commit `979d171`, both since merged into the database's `main` | The `eccc_hly01_observations`, `eccc_station_inventory` and new `eccc_climate_hourly_observations` datasets, and `research_store.describe` |
 
 The two merged projects were only read; neither was edited. Their READMEs are archived,
 unchanged, in [original-project-readmes.md](original-project-readmes.md). This repository's
@@ -52,7 +53,7 @@ Commit `c6d8713` replaced them with the root `3sigma-str.ipynb`.
 
 New files taken from the references, unchanged:
 - **From coordination-paper-draft:** `AGENTS.md`, `CLAUDE.md`, `doc/software_guidelines.md`
-  and `data/inputs/ploting.mplstyle`. They are identical to algorithm-template's, except that
+  and `data/inputs/ploting.mplstyle` (since renamed `plotting.mplstyle`). They are identical to algorithm-template's, except that
   `AGENTS.md` includes the template's then-uncommitted bullet "Inside the program, data has a
   shape…", which coordination had committed.
 - **`ruff.toml`:** coordination's, with `target-version = "py312"`.
@@ -184,7 +185,7 @@ The other nine variables were not in the store and stayed on the CSVs. Evidence
 
 The user then chose to add ECCC's climate-hourly observations to the store, so that every
 variable comes from it. In the database repository, on the local branch
-`feature/eccc-climate-hourly` (committed as `979d171`, not pushed):
+`feature/eccc-climate-hourly` (committed as `979d171`, since merged into its `main`):
 - **The dataset.** `eccc_climate_hourly_observations` is a wide, replace-mode dataset fetched
   from the MSC GeoMet OGC API `climate-hourly` collection. Wind direction is stored in
   degrees (the source's tens × 10), and a calm wind stores no direction.
@@ -306,7 +307,9 @@ message. The names are now constants in `src/preprocessing.py` (`OBSERVATIONS_DA
   `value_domain.CLASS_CODES` states it.
 - **The published LSTM run is not in the notebook.** The STR notebook's LSTM cell has no
   execution count, and its saved output stops at "Epoch 1/10". The published LSTM figures
-  came from a 200-epoch run the notebook does not record, and it was unseeded.
+  came from an unseeded 200-epoch run. Its MLflow record was found in the git history on
+  2026-12-23 and is archived in `paper/published_lstm_run/` (see
+  [Publication clean-up](#publication-clean-up-2026-12-23)).
 - **The CNN's only recorded run used 3 epochs** (multivariate notebook, cell 35). The
   configuration ships 200, the value the LSTM used.
 - **The published random-forest report reproduces exactly:** accuracy 0.8962 (printed
@@ -589,8 +592,8 @@ The two independent reviews raised these points against the ported code.
 
 The user ran the live ingest on 2026-09-28 at 13:41 EDT (17:41 UTC), with the manifest
 `20260925T081258Z_6a06a98ed15f.tsv`. That command was not recorded. It was equivalent to
-the one in [../paper/REPRODUCE.md](../paper/REPRODUCE.md#prerequisite-the-research-data-store),
-which gives verbatim the repeated ingest below. Times here are EDT (UTC−4) unless marked
+the repeated ingest's below, and to the general form in
+[../paper/REPRODUCE.md](../paper/REPRODUCE.md#the-research-data-store). Times here are EDT (UTC−4) unless marked
 UTC; the database's ingestion report gives the same checks in UTC, where the evening of
 2026-10-03 EDT is 2026-10-04.
 - **Snapshot.** `eccc_climate_hourly_observations` snapshot
@@ -610,7 +613,15 @@ UTC; the database's ingestion report gives the same checks in UTC, where the eve
   (`docs/ingestion-reports/2026-09-25-eccc-climate-hourly.md`) holds the rehearsal's values
   beside the live ones.
 - **Repeated ingest, 2026-10-03 23:14 EDT (2026-10-04 03:14:23 UTC).** The user re-ran
-  the ingest, in the database repository root, with the command in REPRODUCE.md. It printed
+  the ingest in the database repository root (the command is broken for reading):
+
+  ```bash
+  ../short-term-extreme-weather-forecasting/.venv/bin/research-store ingest eccc_climate_hourly_observations \
+    ResearchDataStore/downloads/eccc_climate_hourly_observations/20260925T081258Z_6a06a98ed15f.tsv \
+    --publisher-vintage 'MSC GeoMet climate-hourly (pygeoapi 0.20.0), retrieved 2026-09-25'
+  ```
+
+  It printed
   `snap_79a496ff47a1448da3a09bbda6a7ce94` again, with nothing on stderr, and the store
   still held 1 run, 1 snapshot and 52 fragments of the dataset. So repeating the ingest
   adds no run, snapshot or fragment on the live store, as on the scratch store. Its only
@@ -860,32 +871,53 @@ source hashes and the longer run.
 - **The variable choice rests on one station's record.** Wind is specified as a vector but
   not implemented (theoretical_background.md, Section 9).
 
+## Publication clean-up (2026-12-23)
+
+The paper is published, so this pass changed no result, claim or published figure.
+
+**The published LSTM run was found.** The conference notebook tracked its runs with MLflow, and
+commit `4714f14` holds them. Run `ac371d2bfaa848dab3d92745d7612354` (2025-06-08, 200 epochs,
+batch 25) is the published one: the loss, precision, recall and testing figures drawn from its
+record have exactly the drawing commands of the published PDFs. Its history, confusion matrix
+and testing window are now in `paper/published_lstm_run/`, and
+`tests/test_published_lstm_run.py` repeats the comparison. The trained model was not committed.
+
+**Code.**
+- Every signature has type hints and every public class and function a docstring; `ruff.toml`
+  now checks both (`ANN`, `D`), and `mypy.ini` checks that the hints are right.
+- The run records are written beside their final name and moved into place. Before, a run
+  stopped while writing `00_run_metadata.yaml` could leave a readable half with the status
+  `completed`.
+- `data/inputs/ploting.mplstyle` is now `plotting.mplstyle`. Its callers were the notebook, the
+  README and `doc/pipeline.md`.
+- `.gitignore` lists only what this project produces.
+
+**Documents.** The README and `paper/REPRODUCE.md` described both repositories as unpublished;
+both are on GitHub, and the installation steps now say so. The dated log of the author's own
+store commands left REPRODUCE.md; it remains in [Live store, 2026-09-28](#live-store-2026-09-28).
+`CITATION.cff` is new, and `tests/test_documents.py` checks the links between the documents.
+
+**Verification** (Linux, the pinned packages, the database's `main` at `00ace3f`): the previous
+code run twice and the new code run once on the synthetic record, with 3 epochs for the LSTM and
+the CNN, gave byte-identical CSV files for all nine stages, equal summaries, equal weights of the
+three networks and an equal forest file.
+
+**Not done.** No run on the real record: the store is on the author's machine. The code that
+computes results was not edited, apart from the check of a missing UTC offset in
+`_standard_utc_offset`, which no IANA timezone triggers.
+
 ## What was not done
 
 - **One seed only.** Both full runs use seed 42. How much the network scores vary with the
   seed is not measured.
 - **Stage 09 has had no full run;** see
   [Stage 09: not done yet](#not-done-yet).
-- **The database side is committed but unpublished.**
-  - The work is commit `979d171` on the local branch `feature/eccc-climate-hourly`, which is
-    not pushed. It starts at `4229b00`, the head of `origin/audit-fixes-2026-08-31`, which is
-    not on the database's `main`. Until the branch is pushed, a fresh clone cannot install
-    this study; the README's installation section lists the steps. The live ingest ran
-    the same code as working-tree changes, before that commit.
-  - Its ingestion report (`docs/ingestion-reports/2026-09-25-eccc-climate-hourly.md`) was
-    drafted before the live ingest. Its live values were read from the live store,
-    read-only, and filled in on 2026-10-03 EDT (2026-10-04 UTC), together with the result
-    of the user's repeated ingest. No live value differed from the rehearsal's. It was
-    committed with the dataset code and the registry correction in `979d171`.
-  - The HLY01 timing defect is documented but not corrected. When it is corrected, set
-    `PRECIPITATION_DELAY` to zero; until then the agreement check refuses a moved clock.
+- **The HLY01 timing defect is documented but not corrected** in the store. When it is
+  corrected, set `PRECIPITATION_DELAY` to zero; until then the agreement check refuses a moved
+  clock.
 - **The test suite came late.** The validation above was done with session scripts, not with
   the repository's tests. Apart from `tests/test_scripts.py`, the suite in `tests/` was
   written at the same time as the first version of this documentation, against a fake
   store. Its results are under the final reviews above.
 - **The paper figures in `paper/figures/` were not regenerated;** they are the published
   files.
-- **Nothing is pushed.** On 2026-10-04 the user asked for both repositories to be committed:
-  the database's work is `979d171` on `feature/eccc-climate-hourly`, and this restructure is
-  committed on the local branch `restructure/algorithm-template`. GitHub still has only
-  `main` (`5fe87ef`) here and neither branch in the database.

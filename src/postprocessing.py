@@ -120,11 +120,15 @@ def save_run_metadata(save_dir: Path, metadata: dict, error: BaseException | Non
 def _write_yaml(path: Path, data: dict) -> None:
     # Convert before opening: a rejected value must not leave a truncated record behind.
     text = yaml.safe_dump(_plain(data), sort_keys=False)
-    path.write_text(text, encoding="utf-8")
+    # Replace in one step: the metadata's status marks a run as completed, so a run stopped
+    # while writing it must not leave a readable half.
+    partial = path.with_name(f"{path.name}.partial")
+    partial.write_text(text, encoding="utf-8")
+    partial.replace(path)
     log.info("Saved %s", path.name)
 
 
-def _plain(value):
+def _plain(value: object) -> object:
     """Plain YAML values: numpy scalars become Python numbers; NaN and inf are rejected."""
     if isinstance(value, dict):
         return {_plain(key): _plain(item) for key, item in value.items()}

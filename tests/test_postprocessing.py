@@ -281,3 +281,17 @@ def test_experiment_parameters_round_trip_to_the_same_settings(tmp_path):
 
     saved = yaml.safe_load((tmp_path / "00_experiment_parameters.yaml").read_text(encoding="utf-8"))
     assert config.from_mapping(saved).snapshot == settings.snapshot
+
+
+def test_a_write_that_stops_halfway_leaves_no_run_metadata(tmp_path, monkeypatch):
+    write_text = Path.write_text
+
+    def stop_halfway(path, text, **options):
+        write_text(path, text[: len(text) // 2], **options)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "write_text", stop_halfway)
+
+    with pytest.raises(KeyboardInterrupt):
+        postprocessing.save_run_metadata(tmp_path, startup_metadata(timedelta(minutes=1)), None)
+    assert not (tmp_path / "00_run_metadata.yaml").exists()
