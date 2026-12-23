@@ -45,6 +45,7 @@ class Claim:
     holds: bool
 
     def report_line(self) -> str:
+        """The verdict, the run's value and the published one, on one line."""
         verdict = "PASS" if self.holds else "FAIL"
         return f"[{verdict}] {self.description}: {self.observed} (expected {self.expected})"
 

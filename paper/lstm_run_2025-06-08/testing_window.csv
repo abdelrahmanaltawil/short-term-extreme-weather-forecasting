@@ -1,0 +1,25 @@
+hour,actual,predicted
+0,No-Rainfall,No-Rainfall
+1,No-Rainfall,No-Rainfall
+2,No-Rainfall,No-Rainfall
+3,1 sigma,No-Rainfall
+4,No-Rainfall,2 sigma
+5,No-Rainfall,2 sigma
+6,No-Rainfall,No-Rainfall
+7,No-Rainfall,2 sigma
+8,No-Rainfall,No-Rainfall
+9,No-Rainfall,No-Rainfall
+10,1 sigma,No-Rainfall
+11,No-Rainfall,1 sigma
+12,No-Rainfall,1 sigma
+13,No-Rainfall,1 sigma
+14,No-Rainfall,1 sigma
+15,1 sigma,No-Rainfall
+16,1 sigma,1 sigma
+17,No-Rainfall,1 sigma
+18,No-Rainfall,1 sigma
+19,No-Rainfall,1 sigma
+20,No-Rainfall,1 sigma
+21,No-Rainfall,1 sigma
+22,No-Rainfall,No-Rainfall
+23,No-Rainfall,No-Rainfall

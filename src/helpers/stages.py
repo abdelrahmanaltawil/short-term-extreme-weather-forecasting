@@ -311,6 +311,7 @@ def sequence_tables(dataset: SequenceDataset) -> dict[str, pd.DataFrame]:
 
 
 def sequence_summary(dataset: SequenceDataset) -> dict:
+    """How many windows each split holds."""
     return {"samples": {str(split): len(windows) for split, windows in dataset.splits.items()}}
 
 

@@ -21,6 +21,8 @@ TEST_SHARE_OF_HELD_OUT = 0.5
 
 
 class Split(StrEnum):
+    """The parts of the windows, in time order."""
+
     TRAIN = "train"
     VALIDATION = "validation"
     TEST = "test"
@@ -60,10 +62,12 @@ class SequenceDataset:
 
     @property
     def sequence_length(self) -> int:
+        """Hours of classes in each window."""
         return self.train.inputs.shape[1]
 
     @property
     def splits(self) -> dict[Split, Windows]:
+        """The windows of each split, in time order."""
         return {Split.TRAIN: self.train, Split.VALIDATION: self.validation, Split.TEST: self.test}
 
 

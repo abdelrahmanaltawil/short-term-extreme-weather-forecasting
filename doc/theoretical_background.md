@@ -475,8 +475,8 @@ more into the results than the method supports.
   hour, the test period included, as in the published framework.
 - **Different rows in different stages.** The dependence analysis keeps the two outliers,
   as R did. The classification drops them.
-- **The published LSTM run was not seeded.** Its figures cannot be reproduced exactly (see
-  [../paper/REPRODUCE.md](../paper/REPRODUCE.md)).
+- **The original LSTM runs were not seeded.** The paper's LSTM figures cannot be reproduced
+  exactly (see [../paper/REPRODUCE.md](../paper/REPRODUCE.md)).
 
 **The multivariate LSTM (stage 09).**
 

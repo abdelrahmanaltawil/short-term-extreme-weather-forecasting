@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 import yaml
 from pydantic import (
@@ -48,7 +48,7 @@ def _named_path(path: Path) -> Path:
     return path
 
 
-def _whole_hour(value: Any) -> datetime:
+def _whole_hour(value: object) -> datetime:
     # Text only: YAML turns an unquoted date, or date and time with seconds, into a date or
     # datetime object, and pydantic would read a date as its midnight and a number as seconds
     # since 1970. Unquoted "YYYY-MM-DD HH:MM" stays text in YAML, so it is accepted.
@@ -74,6 +74,8 @@ LocalHour = Annotated[
 
 
 class StrictModel(BaseModel):
+    """Base of every section: frozen, and unknown keys and non-finite numbers are refused."""
+
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
@@ -81,6 +83,8 @@ class StrictModel(BaseModel):
 
 
 class Settings(StrictModel):
+    """The whole configuration file."""
+
     _config_path: Path | None = PrivateAttr(default=None)
     data: DataConfig
     preprocessing: PreprocessingConfig
@@ -99,16 +103,22 @@ class Settings(StrictModel):
 
 
 class DataConfig(StrictModel):
+    """Which store, station and hours the record is read from."""
+
     store_path: NamedPath  # the research data store, relative to the working directory
     climate_id: ClimateId  # the station, as ECCC and the store identify it
     period: PeriodConfig
 
 
 class PreprocessingConfig(StrictModel):
+    """How the record is cleaned."""
+
     outlier_iqr_multiplier: PositiveFloat  # wet hours above Q3 + multiplier * IQR are removed
 
 
 class PostprocessingConfig(StrictModel):
+    """Where the results are saved."""
+
     save_path: NamedPath  # results root, relative to the working directory
 
 
@@ -122,7 +132,8 @@ class PeriodConfig(StrictModel):
     end: LocalHour  # exclusive
 
     @model_validator(mode="after")
-    def ordered(self):
+    def ordered(self) -> Self:
+        """Refuse a period without hours."""
         if self.end <= self.start:
             raise ValueError("period.end must be later than period.start.")
         return self
@@ -132,16 +143,21 @@ class PeriodConfig(StrictModel):
 
 
 class AnalysisConfig(StrictModel):
+    """Settings of the scientific stages."""
+
     weather_dependence: WeatherDependenceConfig
     forecasting: ForecastingConfig
 
 
 class WeatherDependenceConfig(StrictModel):
+    """Stage 03: the variables correlated and what counts as a strong pair."""
+
     variables: list[WeatherVariable] = Field(min_length=2)
     strong_correlation: OpenFraction  # |rho| above this is reported as a strong pair
 
     @model_validator(mode="after")
-    def unique_variables(self):
+    def unique_variables(self) -> Self:
+        """Refuse a variable listed twice."""
         if len(set(self.variables)) != len(self.variables):
             raise ValueError("variables must not repeat.")
         return self
@@ -151,6 +167,8 @@ class WeatherDependenceConfig(StrictModel):
 
 
 class ForecastingConfig(StrictModel):
+    """Stages 05 to 09: the windows, their split, the seed and the classifiers."""
+
     sequence_length: PositiveInt  # hours of classes the models read
     held_out_fraction: OpenFraction  # last windows, split in half into validation and test
     random_state: Seed  # seeds network initialisation, shuffling, dropout and the forest
@@ -161,26 +179,34 @@ class ForecastingConfig(StrictModel):
 
 
 class NetworkConfig(StrictModel):
+    """Training schedule of a network."""
+
     enabled: StrictBool
     epochs: PositiveInt
     batch_size: PositiveInt
 
 
 class RandomForestConfig(StrictModel):
+    """Size of the random forest."""
+
     enabled: StrictBool
     n_estimators: PositiveInt
 
 
 class MultivariateLstmConfig(StrictModel):
-    # Trains with the lstm section's epochs and batch size, so the two LSTMs differ only in
-    # what they read.
+    """Whether stage 09 runs.
+
+    It trains with the lstm section's epochs and batch size, so the two LSTMs differ only in
+    what they read.
+    """
+
     enabled: StrictBool
 
 
 # --- loading ---------------------------------------------------------------------------
 
 
-def from_mapping(mapping: Any, config_path: str | Path | None = None) -> Settings:
+def from_mapping(mapping: object, config_path: str | Path | None = None) -> Settings:
     """Validate one complete configuration mapping, remembering where it came from."""
     if not isinstance(mapping, dict):
         raise ValueError("Configuration must be a YAML mapping.")

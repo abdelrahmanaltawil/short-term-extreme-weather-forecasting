@@ -4,8 +4,8 @@ The paper is A. Altawil, S. Hassini and E. Hassini, "A Framework for Short-Term 
 of Extreme Weather Events", 2025 IEEE 9th Forum on Research and Technologies for Society and
 Industry (RTSI), pp. 238-243, doi: 10.1109/RTSI64020.2025.11212227. Its data-dependent
 numbers come from the hourly record of ECCC station HAMILTON RBG CS (Climate ID 6153301). Its
-six figures are in `paper/figures/`. Two scripts check the numbers and redraw the figures from
-a completed workflow run:
+six data figures are in `paper/figures/`. Two scripts check the numbers and redraw the figures
+from a completed workflow run:
 - `scripts/verify_paper.py`;
 - `scripts/paper_figures.py`.
 
@@ -15,92 +15,49 @@ says how to leave it out.
 
 ## Archived outputs
 
-These files are the published figures, moved here unchanged from the original `Results/` and
-`Resources/` folders. They are never regenerated in place:
-- `figures/Rainfall_Frequency_Distribution.pdf`, `figures/Rainfall_Sigma_Classes.pdf`;
-- `figures/LSTM_Loss.pdf`, `figures/LSTM_Precision.pdf`, `figures/LSTM_Recall.pdf`,
-  `figures/LSTM_Testing.pdf`;
-- `figures/framework.png`, the framework diagram.
+**The published figures** are in `figures/`:
+- `framework.png`, the framework diagram;
+- `Rainfall_Frequency_Distribution.pdf` and `Rainfall_Sigma_Classes.pdf`, which show the
+  published data with slightly different text sizes and proportions;
+- `LSTM_Loss.pdf`, `LSTM_Precision.pdf` and `LSTM_Recall.pdf`, whose curves equal the published
+  ones exactly;
+- `LSTM_Testing.png`, the image printed in the paper.
+
+**The published LSTM run was not kept.** It was trained in May 2025, before the notebook tracked
+its runs, and only its figures remain. The one full run with a record is a later one, of
+2025-06-08, in [lstm_run_2025-06-08/](lstm_run_2025-06-08/README.md). Its curves and test window
+differ from the paper's.
 
 ## Environment
 
-- **Python 3.12** with the exact versions pinned in `requirements.txt`: TensorFlow 2.18.0,
-  Keras 3.10.0, NumPy 2.0.2, scikit-learn 1.7.0, SciPy 1.15.2, statsmodels 0.14.6, pandas
-  2.3.0 and matplotlib 3.10.8, among others.
-- **LaTeX,** because the figures and the notebook set `text.usetex`.
-- **The database repository** beside this one; `requirements.txt` installs its
-  `research_store` package in editable mode.
+Python 3.12 with the versions pinned in `requirements.txt`, LaTeX, and the database repository
+beside this one. Install as the README's [Installation](../README.md#installation) section says.
 
-Install as the README's [Installation](../README.md#installation) section says. On
-2026-10-04 that works only on the author's machine, because neither repository has pushed
-the code this study runs:
-- this repository's restructure is committed on the local branch
-  `restructure/algorithm-template`, which is not pushed;
-- in the database repository, `eccc_climate_hourly_observations` is commit `979d171` on the
-  local branch `feature/eccc-climate-hourly`, which starts at `4229b00`, the head of
-  `origin/audit-fixes-2026-08-31`, and is not pushed.
+## The research data store
 
-The README lists what must be committed and pushed before a fresh clone can run the
-workflow.
+The workflow reads `../database/ResearchDataStore`. That store is local to a machine, and Git
+does not carry it. For Climate ID 6153301 it must hold three datasets. The snapshots are those
+the validated full run read:
 
-## Prerequisite: the research data store
-
-The workflow reads `../database/ResearchDataStore`. That store is local to the machine, and
-Git does not carry it. For Climate ID 6153301 it must hold:
-
-| Dataset | Used for | In the author's live store |
+| Dataset | Used for | Snapshot |
 |---|---|---|
-| `eccc_station_inventory` | the station's timezone (America/Toronto) | snapshot `snap_a044db04…` |
-| `eccc_hly01_observations` | precipitation | snapshot `snap_07ef2a40…` |
-| `eccc_climate_hourly_observations` | every other weather variable | snapshot `snap_79a496ff…`, ingested 2026-09-28 |
+| `eccc_station_inventory` | the station's timezone (America/Toronto) | `snap_a044db0435784c3fa1adde9467d25bb3` |
+| `eccc_hly01_observations` | precipitation | `snap_07ef2a40d5de49f88031d65d80332550` |
+| `eccc_climate_hourly_observations` | every other weather variable | `snap_79a496ff47a1448da3a09bbda6a7ce94` |
 
-**The author's store holds all three.** The author ingested `eccc_climate_hourly_observations`
-on 2026-09-28 as snapshot `snap_79a496ff47a1448da3a09bbda6a7ce94`:
-- 52 fragments and 225,689 rows, with 0 rejections;
-- station 6153301 from 2000-08-17 17:00 to 2026-08-31 23:00 LST.
-
-Its ingester version, registry hash and dataset digest equal those of the scratch rehearsal
-(see [migration.md](../doc/migration.md#live-store-2026-09-28)). To check the store
-read-only, start in this repository's root and change to the database repository, where
-every store command runs:
-
-```bash
-cd ../database  # the database repository root: run every store command here
-unset RESEARCH_DATA_ROOT
-RS=../short-term-extreme-weather-forecasting/.venv/bin/research-store
-$RS sql "SELECT snapshot_id, state, committed_at FROM catalog.main.snapshots
-  WHERE dataset_id = 'eccc_climate_hourly_observations'"
-$RS doctor
-```
-
-`sql` opens the catalogue read-only. `doctor` must exit 0 with no missing or unreferenced
-fragment.
-
-**A new machine has no store.** Its database checkout must be on `feature/eccc-climate-hourly`
-(commit `979d171` or later; see [Environment](#environment)), which declares
-`eccc_climate_hourly_observations` and its ingester. Without that dataset in its store, the
-workflow stops before creating a run folder, with a `ValueError` that names the dataset and
-points here. There are two ways to get a store:
-- **Copy the author's.** Put the author's whole `ResearchDataStore/` folder in the database
-  repository root. It held 44 GB on 2026-10-03, other datasets included. The catalogue's
-  fragment paths are relative to the store root. Then run `$RS doctor --verify-all` in the
-  database repository root, with `RS` set as above.
+There are two ways to get a store:
+- **Copy the author's.** Put the whole `ResearchDataStore/` folder in the database repository
+  root (44 GB on 2026-10-03, other datasets included), then run `$RS doctor --verify-all` as
+  below. Only a copy is sure to give the author's record.
 - **Build one.** Ingest the inventory and HLY01 with the database repository's runbook
   (`docs/runbook.md`), then fetch and ingest climate-hourly as below.
 
-To build climate-hourly:
-1. Work from the database repository root. The manifest path in the commands is relative to
-   it: run from this repository, `ingest` fails with "No such file or directory".
-2. Unset `RESEARCH_DATA_ROOT`, so the commands use `ResearchDataStore/` there.
-3. Make sure no other process has the catalogue open.
-4. Use an environment with `pytz`, such as this project's, whose `research-store` the
-   commands below call. The database's `pyproject.toml` declares `pytz>=2024.1`, which
-   DuckDB needs to return `TIMESTAMPTZ` values; only the author's older local
-   `../database/.venv` lacks it.
+Run every store command in the database repository root, with this project's environment and no
+other process using the store:
 
 ```bash
 cd ../database  # from this repository's root
-unset RESEARCH_DATA_ROOT
+unset RESEARCH_DATA_ROOT  # the commands then use ResearchDataStore/ there
 RS=../short-term-extreme-weather-forecasting/.venv/bin/research-store
 $RS fetch eccc_climate_hourly_observations \
   --station 6153301 --start 2000-01-01 --end 2026-09-01
@@ -113,67 +70,36 @@ $RS doctor --verify-all
 ```
 
 - **`fetch`** is the only step that uses the network: 27 yearly windows, 54 requests.
-- **`ingest`** prints the new snapshot ID. Its `--publisher-vintage` names the day of the
-  fetch.
-- **`doctor --verify-all`** re-hashes every fragment in the store, so it is slow. It must exit
-  0 with no failed, missing or unreferenced fragment.
+- **`ingest`** prints the new snapshot ID. Repeating it with the same manifest adds nothing and
+  prints the same ID.
+- **`doctor --verify-all`** re-hashes every fragment in the store, so it is slow. It must exit 0
+  with no failed, missing or unreferenced fragment.
 
-The author fetched on 2026-09-25 and ingested on 2026-09-28 (13:41 EDT, 17:41 UTC). The
-2026-09-28 command was not recorded; it was equivalent to the one below. The block is the
-command the author ran on 2026-10-03 at 23:14 EDT (2026-10-04 03:14 UTC) to repeat the
-ingest, verbatim except that the `cd` to the database repository root is left out and the
-line is broken for reading:
+**A later fetch can differ.** It returns ECCC's current values, and ECCC revises them. The
+author's fetch of 2026-09-25 gave 225,689 rows in 52 fragments with 0 rejections; the database's
+ingestion report (`docs/ingestion-reports/2026-09-25-eccc-climate-hourly.md`) lists the other
+values to compare. Every run records the snapshot IDs it read in `00_run_metadata.yaml`
+(`data_sources`).
 
-```bash
-# in the database repository root
-../short-term-extreme-weather-forecasting/.venv/bin/research-store ingest eccc_climate_hourly_observations \
-  ResearchDataStore/downloads/eccc_climate_hourly_observations/20260925T081258Z_6a06a98ed15f.tsv \
-  --publisher-vintage 'MSC GeoMet climate-hourly (pygeoapi 0.20.0), retrieved 2026-09-25'
-```
-
-It printed the same snapshot ID, `snap_79a496ff47a1448da3a09bbda6a7ce94`, and the store
-still held 1 run, 1 snapshot and 52 fragments of the dataset, so repeating the ingest adds
-no run, snapshot or fragment.
-
-A later fetch returns ECCC's current values, and ECCC revises them. When a response
-differs:
-- the ingester version's suffix, which fingerprints every response, differs from
-  `1+selection.7a77b0c9…`;
-- the counts can differ from the author's;
-- a precipitation value that climate-hourly revised to another value, in an hour HLY01 also
-  observed, stops the workflow at its agreement check.
-
-Only a copy of the author's store is sure to give the author's record. The database's
-ingestion report, `docs/ingestion-reports/2026-09-25-eccc-climate-hourly.md`, lists the
-further checks and the values the author's fetch gives. The main ones are 225,689 rows in
-52 fragments with 0 rejections, and a repeated ingest that prints the same snapshot ID.
-
-This project was validated against a scratch copy of the store. Its snapshots were:
-- climate-hourly `snap_bcd96b95…`;
-- HLY01 `snap_82d74b0d…`, equal to the live HLY01 on every row;
-- inventory `snap_633cc5a5…`.
-
-The live store's snapshot IDs are the ones in the table above. Every run records the IDs it
-read in `00_run_metadata.yaml` (`data_sources`).
-
-The workflow refuses the store rather than guess. It stops before creating a run folder when:
+**When the workflow refuses the store.** It stops before creating a run folder, rather than
+guess, when:
 - the installed `research_store` does not declare a dataset or variable (`KeyError`: the
-  database checkout is not the one above);
-- the store holds nothing of a dataset for the station and period (`ValueError`): the
-  dataset is not ingested (the message names it and points here), or the period lies
-  outside its record;
+  database checkout is too old);
+- the store holds nothing of a dataset for the station and period (`ValueError`): it is not
+  ingested, or the period lies outside its record;
 - a dataset has no observed value in the period;
 - a variable is stored in another unit;
 - the HLY01 and climate-hourly precipitation differ in an hour both observed.
 
-The last check compares only the hours where both datasets have a value. There it catches a
-clock that moved and a value that one dataset revised to another value. It lets through a
-value revised to missing (the kind of revision ECCC made to 289 hours of July 2022), a
-revision in an hour only HLY01 observed, and the same revision made in both datasets; each
-of these changes the record, and only `verify_paper.py` notices it, as a change in a
-published number. The store currently files HLY01 one hour late (a defect its registry
-documents), and `preprocessing.PRECIPITATION_DELAY` (1 h) compensates. When the store
-corrects HLY01, set that constant to zero.
+**What the last check misses.** It compares only the hours where both datasets have a value.
+There it catches a clock that moved and a value that one dataset revised to another value. A
+value revised to missing, a revision in an hour only HLY01 observed, and the same revision made
+in both datasets all pass it; only `verify_paper.py` notices those, as a change in a published
+number.
+
+**HLY01's clock.** The store files HLY01 one hour late, a defect its registry documents, and
+`preprocessing.PRECIPITATION_DELAY` (1 h) compensates. When the store corrects HLY01, set that
+constant to zero.
 
 ## Regenerating from a new run
 
@@ -207,22 +133,17 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
    - `TF_CPP_MIN_LOG_LEVEL=3` hides TensorFlow's harmless C++ log lines.
 2. **`verify_paper.py`** prints one `[PASS]`/`[FAIL]` line per claim. It exits with status 1
    if any claim fails, and it refuses a run that did not complete. A run without the random
-   forest skips the forest's claims and still checks the paper's. All 22 claims (table
-   below) passed on 2-epoch runs against the scratch store described above; those runs
-   differed from the configuration shipped before stage 09 only in the epoch counts, the
-   store path and the results folder. The live store holds climate-hourly since
-   2026-09-28. The shipped configuration's record loads from it with the published 87,617 observed and 7,132 wet
-   hours. The full run of the configuration shipped before stage 09 was added, against the
-   live store, passed all 22 claims; see
-   [migration.md](../doc/migration.md#official-full-run-against-the-live-store). So did a
-   2-epoch run with stage 09 enabled, against the live store on 2026-10-04.
-3. **`paper_figures.py`** redraws the six figures into `paper/figures/`, overwriting the
-   published files. Run it only for a deliberate revision, or compare and restore
-   afterwards:
+   forest skips the forest's claims and still checks the paper's. All 22 claims (table below)
+   passed on the validated full run of 2026-10-03; see
+   [migration.md](../doc/migration.md#official-full-run-against-the-live-store).
+3. **`paper_figures.py`** redraws the six data figures into `paper/figures/`, overwriting
+   the published PDFs and adding `LSTM_Testing.pdf`. Run it only for a deliberate revision, or
+   compare and restore afterwards:
 
    ```bash
    git diff --stat paper/figures
    git checkout -- paper/figures
+   rm paper/figures/LSTM_Testing.pdf
    ```
 
    It renders all six figures before writing any, so a missing table or a LaTeX error
@@ -233,27 +154,18 @@ Neither script re-trains or recomputes. Both read the run's status from
 `00_run_metadata.yaml`, its settings from `00_experiment_parameters.yaml`, and its stage
 tables and `00_run_summary.yaml`.
 
-**Runs saved before stage 09 are refused.** The scripts validate a run's saved settings
-against the current schema, which requires `analysis.forecasting.multivariate_lstm`. A run
-saved before stage 09 was added lacks it, so both scripts (and the notebook) stop with
-"analysis.forecasting.multivariate_lstm Field required". That includes the official full run
-`Extreme rainfall forecasting -- 20261003_234741 -- 7091`. Its verification is already
-recorded: `verify_paper.py` printed ALL PASS on the 22 claims (see
-[migration.md](../doc/migration.md#official-full-run-against-the-live-store)). The schema is
-deliberately not loosened for old runs. To re-check such a run, run the scripts of the tag
-`paper-run-7091` (commit `acb8daf`, the last commit before stage 09) from a folder outside the
-repository; start in this repository's root. The folder below is an example: any empty folder
-outside the repository works, and `tar -C` needs it to exist.
+**Runs saved before stage 09 are refused,** because the scripts validate a run's saved settings
+against the current schema. That includes the validated full run
+`Extreme rainfall forecasting -- 20261003_234741 -- 7091`. To check such a run again, use the
+scripts of the tag `paper-run-7091`, the last commit before stage 09, from any empty folder
+outside the repository:
 
 ```bash
-mkdir -p ~/Developer/paper-run-7091
-git archive paper-run-7091 src scripts | tar -x -C ~/Developer/paper-run-7091
+mkdir -p ../paper-run-7091
+git archive paper-run-7091 src scripts | tar -x -C ../paper-run-7091
 PAPER_RUN="data/results/Extreme rainfall forecasting -- 20261003_234741 -- 7091" \
-  .venv/bin/python ~/Developer/paper-run-7091/scripts/verify_paper.py
+  .venv/bin/python ../paper-run-7091/scripts/verify_paper.py
 ```
-
-On 2026-10-04 this printed ALL PASS on the 22 claims for that run, and again from the tag on
-2026-10-06. To check the paper with the current code, make a new full run.
 
 ## Claims checked
 
@@ -279,14 +191,12 @@ from the multivariate project's notebook; a run with the forest disabled skips t
 | `Rainfall_Frequency_Distribution.pdf` | `04_sigma_classification/03_class_frequency.csv`; bars in descending proportion, the 2 and 3 sigma values labelled |
 | `Rainfall_Sigma_Classes.pdf` | `01_input_record/01_hourly_precipitation.csv` joined with `04_sigma_classification/02_hourly_classes.csv`, year 2018; the wet-hour mean and the first two limits from the summary |
 | `LSTM_Loss.pdf`, `LSTM_Precision.pdf`, `LSTM_Recall.pdf` | `06_lstm/01_training_history.csv` |
-| `LSTM_Testing.pdf` | `06_lstm/02_test_predictions.csv`: 24 consecutive test windows from index 6178, which starts at 2024-11-19 11:00 LST with the published split |
+| `LSTM_Testing.pdf` | `06_lstm/02_test_predictions.csv`: 24 consecutive test windows from index 6178, which starts at 2024-11-19 11:00 LST with the shipped split |
 
 ## What reproduces bit for bit, and what does not
 
 - **Exactly.** These were checked against the original code run on the original files,
-  with the scratch store above. The live store is expected to give the same: its HLY01
-  equals the scratch copy, and its climate-hourly was ingested from the same fetch, with the
-  rehearsal's ingester version, registry hash and dataset digest:
+  with a scratch copy of the store built from the same fetch:
   - the record counts, the outlier bound and the removed outliers;
   - the sigma limits, the hourly classes and their proportions;
   - both ADF tests and the descriptive statistics;
@@ -294,7 +204,7 @@ from the multivariate project's notebook; a run with the forest disabled skips t
   - the random forest's predictions and report.
 
   Redrawn from such a run, `Rainfall_Frequency_Distribution.pdf` and
-  `Rainfall_Sigma_Classes.pdf` equal the published PDFs in every PDF object except the
+  `Rainfall_Sigma_Classes.pdf` equal the PDFs in `figures/` in every PDF object except the
   document-information block, which names Matplotlib 3.10.8 instead of 3.10.3 and has no
   creation date.
 - **Run to run, but not against the paper:** the LSTM and CNN.
@@ -304,10 +214,9 @@ from the multivariate project's notebook; a run with the forest disabled skips t
   - This was verified with 2-epoch runs on the development Mac only; other hardware was not
     checked.
 - **Not reproducible:** the published LSTM figures.
-  - They came from an unseeded 200-epoch run that the notebook does not record.
-  - A new run's loss, precision, recall and testing figures have the published styling but
-    different curves.
-  - No LSTM score is a paper claim.
+  - They came from an unseeded 200-epoch run of which only the figures remain.
+  - A new run's loss, precision, recall and testing figures have different curves.
+  - `verify_paper.py` checks no LSTM score, because a new run cannot repeat them.
   - The CNN's only recorded run in the multivariate notebook trained for 3 epochs.
 - **Not in the paper:** stage 09, the multivariate LSTM. It is seeded like the other
   networks. The test suite trains it twice with the same seed on the synthetic record and
