@@ -20,7 +20,7 @@ The framework was published at IEEE RTSI 2025:
 > [10.1109/RTSI64020.2025.11212227](https://doi.org/10.1109/RTSI64020.2025.11212227).
 
 Please cite the paper if you use this code; [CITATION.cff](CITATION.cff) holds the entry. The
-published figures and the record of the published LSTM run are in [paper/](paper/).
+published figures are in [paper/](paper/).
 
 The repository also includes the work of the companion project
 [multivariate-extreme-weather-forecasting](https://github.com/abdelrahmanaltawil/multivariate-extreme-weather-forecasting),
@@ -177,7 +177,7 @@ re-check such a run.
 ├── paper/
 │   ├── REPRODUCE.md                 # reproducing the paper's numbers and figures
 │   ├── figures/                     # the published figures and the framework diagram
-│   └── published_lstm_run/          # training history and test results of the published LSTM
+│   └── lstm_run_2025-06-08/         # record of a later LSTM run, not the one in the paper
 ├── scripts/
 │   ├── paper_figures.py             # the six paper figures, from a completed run
 │   └── verify_paper.py              # the published numbers, checked against a completed run
@@ -261,7 +261,7 @@ pipeline, among them:
   references;
 - the writers;
 - the paper scripts;
-- the record of the published LSTM run, which must draw the published figures;
+- the archived LSTM run, whose tables must draw its figures;
 - the links between the documents.
 
 It never opens the live store and never reaches the network. `tests/fake_store.py` serves

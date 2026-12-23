@@ -1,17 +1,15 @@
-"""Rebuild the six published figures of the IEEE RTSI 2025 paper from a completed workflow run.
+"""Redraw the six data figures of the IEEE RTSI 2025 paper from a completed workflow run.
 
-The figures in paper/figures/*.pdf were drawn by the "Publication Plot (PDF)" cells of the
-original notebook (3sigma-str.ipynb, removed from the tree; git history keeps it at commit
-5fe87ef). This script draws them again with the same styling from
+The styling is that of the "Publication Plot (PDF)" cells of the original notebook (3sigma-str.ipynb, removed from the tree; git history keeps it at commit
+5fe87ef). This script reads
 a saved run and never re-trains or re-classifies: every value comes from the run's stage
 tables and summary. PAPER_RUN selects the run folder (absolute, or relative to the working
 directory); it must have completed. The figures set text.usetex, so LaTeX must be installed.
 
 The class-frequency and sigma-class figures depend only on the data: drawn from a run of the
-published configuration they equal the published PDFs up to the PDF metadata. The published
-LSTM figures come from an unseeded 200-epoch run, so the loss, precision, recall and testing
-figures of a new run have the same styling but different curves. The record of the published
-run is in paper/published_lstm_run/.
+shipped configuration they equal the PDFs in paper/figures/ up to the PDF metadata. The paper's
+LSTM figures come from a run of which only the figures remain, so the loss, precision, recall
+and testing figures of a new run have different curves, and a slightly different styling.
 
 Usage:
     PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
@@ -71,7 +69,7 @@ BAR_LABEL_GAP = 0.01
 SIGMA_FIGURE_YEAR = 2018
 WET_HOUR_COLOUR = "lightgray"
 # One scatter per wet class in this order, as the notebook drew them: drawn at once the points
-# would look the same, but this way the PDF is identical to the published one.
+# would look the same, but this way the PDF is identical to the notebook's.
 WET_CLASSES = (RainfallClass.ONE_SIGMA, RainfallClass.TWO_SIGMA, RainfallClass.THREE_SIGMA)
 MEAN_COLOUR = "red"
 # Index among the year's analysed hours (the 251st hour) where the band labels sit, clear of
@@ -84,8 +82,8 @@ DATE_TICK_STRIDE = 3
 TRAINING_COLOUR = "black"
 VALIDATION_COLOUR = "yellowgreen"
 
-# Testing: the published window of consecutive test windows. It is a position in the test
-# split; with the published sequence length and split it starts at 2024-11-19 11:00 LST.
+# Testing: the notebook's window of consecutive test windows. It is a position in the test
+# split; with the shipped sequence length and split it starts at 2024-11-19 11:00 LST.
 TEST_WINDOW_START = 6178
 TEST_WINDOW_HOURS = 24
 PREDICTED_COLOUR = "red"
@@ -110,7 +108,7 @@ BANDS = (
 
 
 def main() -> None:
-    """Draw the six published figures from the run PAPER_RUN names and write them together."""
+    """Draw the six figures from the run PAPER_RUN names and write them together."""
     if "PAPER_RUN" not in os.environ:
         raise SystemExit("Set PAPER_RUN to a completed workflow run folder (paper/REPRODUCE.md).")
     run_dir = Path(os.environ["PAPER_RUN"])
@@ -124,7 +122,7 @@ def main() -> None:
     predictions = run_support.read_table(run_dir, "06_lstm/02_test_predictions.csv")
 
     # Every figure is rendered before any file is written, so a missing table or a LaTeX
-    # error leaves the published figures untouched rather than half replaced.
+    # error leaves the figures folder untouched rather than half replaced.
     with matplotlib.rc_context():
         # The notebook reset matplotlib's defaults first, so no local style leaks in.
         matplotlib.rcParams.update(matplotlib.rcParamsDefault)
@@ -277,7 +275,7 @@ def training_figure(history: pd.DataFrame, metric: str, name: str) -> Figure:
 
 
 def testing_figure(predictions: pd.DataFrame) -> Figure:
-    """Predicted and actual class of the published window of consecutive test windows."""
+    """Predicted and actual class of the notebook's window of consecutive test windows."""
     end = TEST_WINDOW_START + TEST_WINDOW_HOURS
     if len(predictions) < end:
         raise ValueError(

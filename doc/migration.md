@@ -307,8 +307,7 @@ message. The names are now constants in `src/preprocessing.py` (`OBSERVATIONS_DA
   `value_domain.CLASS_CODES` states it.
 - **The published LSTM run is not in the notebook.** The STR notebook's LSTM cell has no
   execution count, and its saved output stops at "Epoch 1/10". The published LSTM figures
-  came from an unseeded 200-epoch run. Its MLflow record was found in the git history on
-  2026-12-23 and is archived in `paper/published_lstm_run/` (see
+  came from an unseeded 200-epoch run of May 2025 that left no other record (see
   [Publication clean-up](#publication-clean-up-2026-12-23)).
 - **The CNN's only recorded run used 3 epochs** (multivariate notebook, cell 35). The
   configuration ships 200, the value the LSTM used.
@@ -873,14 +872,22 @@ source hashes and the longer run.
 
 ## Publication clean-up (2026-12-23)
 
-The paper is published, so this pass changed no result, claim or published figure.
+The paper is published, so this pass changed no result or claim.
 
-**The published LSTM run was found.** The conference notebook tracked its runs with MLflow, and
-commit `4714f14` holds them. Run `ac371d2bfaa848dab3d92745d7612354` (2025-06-08, 200 epochs,
-batch 25) is the published one: the loss, precision, recall and testing figures drawn from its
-record have exactly the drawing commands of the published PDFs. Its history, confusion matrix
-and testing window are now in `paper/published_lstm_run/`, and
-`tests/test_published_lstm_run.py` repeats the comparison. The trained model was not committed.
+**The figures in `paper/figures/` are now the published ones.** The folder held the LSTM figures
+of a run of 2025-06-08, which earlier sections of this page call published. Comparison with the
+paper's PDF on IEEE Xplore showed another run:
+- The published loss, precision and recall curves equal, point for point, the PDFs drawn on
+  2025-05-20 and committed at `1315814`. Those files are back in the folder.
+- The published testing figure is a PNG image that was never in the repository. It is now
+  `LSTM_Testing.png`, pixel for pixel.
+- The two rainfall figures show the published data; the paper's copies differ in text size and
+  proportions.
+
+No tracked run holds the published curves, so no table of that run exists. The run of 2025-06-08
+is MLflow run `ac371d2bfaa848dab3d92745d7612354` at commit `4714f14`. Its history, confusion
+matrix, testing window and four figures are in `paper/lstm_run_2025-06-08/`, and
+`tests/test_archived_lstm_run.py` checks that the tables draw the figures exactly.
 
 **Code.**
 - Every signature has type hints and every public class and function a docstring; `ruff.toml`
@@ -919,5 +926,4 @@ computes results was not edited, apart from the check of a missing UTC offset in
   the repository's tests. Apart from `tests/test_scripts.py`, the suite in `tests/` was
   written at the same time as the first version of this documentation, against a fake
   store. Its results are under the final reviews above.
-- **The paper figures in `paper/figures/` were not regenerated;** they are the published
-  files.
+- **The paper figures in `paper/figures/` were not regenerated** from a new run.

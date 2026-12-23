@@ -31,7 +31,7 @@ re-export layers.
 | `src/helpers/analysis/random_forest.py` | `train_random_forest` |
 | `src/helpers/analysis/evaluation.py` | `evaluate`: test predictions, confusion matrix, classification report, accuracy, macro F1 |
 | `scripts/verify_paper.py` | The published numbers, checked against a completed run |
-| `scripts/paper_figures.py` | The six published figures, redrawn from a completed run |
+| `scripts/paper_figures.py` | The six data figures of the paper, redrawn from a completed run |
 
 Import direction:
 - `definitions`: `value_domain` imports nothing internal, and `config` imports only

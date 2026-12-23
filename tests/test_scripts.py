@@ -41,7 +41,7 @@ from tests.test_workflow_api import small_settings, write_config
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 STUDY_NAME = "Extreme rainfall forecasting"
 PAPER_SCRIPTS = (paper_figures, verify_paper)
-PUBLISHED_FIGURES = (
+FIGURE_FILES = (
     "Rainfall_Frequency_Distribution.pdf",
     "Rainfall_Sigma_Classes.pdf",
     "LSTM_Loss.pdf",
@@ -422,14 +422,14 @@ def test_verifier_exits_1_when_one_number_differs(completed_run, tmp_path, monke
 
 
 @pytest.mark.skipif(shutil.which("latex") is None, reason="the figures set text.usetex")
-def test_paper_figures_writes_the_six_published_figures(completed_run, tmp_path, monkeypatch):
+def test_paper_figures_writes_the_six_figures(completed_run, tmp_path, monkeypatch):
     monkeypatch.setenv("PAPER_RUN", str(completed_run))
     monkeypatch.setattr(paper_figures, "FIGURES_DIR", tmp_path / "figures")
 
     paper_figures.main()
 
     written = {path.name: path.read_bytes() for path in (tmp_path / "figures").iterdir()}
-    assert sorted(written) == sorted(PUBLISHED_FIGURES)
+    assert sorted(written) == sorted(FIGURE_FILES)
     assert all(document.startswith(b"%PDF-") for document in written.values())
 
 
@@ -441,14 +441,14 @@ def test_paper_figures_leaves_the_figures_untouched_when_a_table_is_missing(
     (incomplete / "06_lstm/02_test_predictions.csv").unlink()
     figures = tmp_path / "figures"
     figures.mkdir()
-    for name in PUBLISHED_FIGURES:
+    for name in FIGURE_FILES:
         (figures / name).write_bytes(b"published")
     monkeypatch.setenv("PAPER_RUN", str(incomplete))
     monkeypatch.setattr(paper_figures, "FIGURES_DIR", figures)
 
     with pytest.raises(FileNotFoundError, match="02_test_predictions.csv is missing"):
         paper_figures.main()
-    assert all((figures / name).read_bytes() == b"published" for name in PUBLISHED_FIGURES)
+    assert all((figures / name).read_bytes() == b"published" for name in FIGURE_FILES)
 
 
 def test_paper_figures_refuses_a_run_without_the_lstm(completed_run, tmp_path, monkeypatch):

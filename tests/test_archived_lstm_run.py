@@ -1,8 +1,8 @@
-"""The archived record of the published LSTM run draws the published LSTM figures.
+"""The archived record of the 2025-06-08 LSTM run draws that run's figures.
 
-`paper/published_lstm_run/` was recovered from the experiment tracking in the git history. The
-figures drawn from it must equal the published PDFs, line for line, or it is not the record of
-the published run.
+`paper/lstm_run_2025-06-08/` was recovered from the experiment tracking in the git history. The
+figures drawn from its tables must equal the PDFs the notebook saved, line for line, or the
+tables are not the record of that run.
 """
 
 import re
@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import paper_figures
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "paper/published_lstm_run"
-FIGURES = ROOT / "paper/figures"
+ARCHIVE = ROOT / "paper/lstm_run_2025-06-08"
+FIGURES = ARCHIVE / "figures"
 
 needs_latex = pytest.mark.skipif(shutil.which("latex") is None, reason="the figures set usetex")
 
@@ -50,30 +50,28 @@ def drawing(document: bytes) -> bytes:
 
 @needs_latex
 @pytest.mark.parametrize("name", ["Loss", "Precision", "Recall"])
-def test_the_archived_history_draws_the_published_training_figures(name, publication_style):
+def test_the_archived_history_draws_the_saved_training_figures(name, publication_style):
     figure = paper_figures.training_figure(archived("training_history.csv"), name.lower(), name)
 
-    published = (FIGURES / f"LSTM_{name}.pdf").read_bytes()
-    assert drawing(paper_figures.pdf(figure)) == drawing(published)
+    saved = (FIGURES / f"LSTM_{name}.pdf").read_bytes()
+    assert drawing(paper_figures.pdf(figure)) == drawing(saved)
 
 
 @needs_latex
-def test_the_archived_window_draws_the_published_testing_figure(publication_style):
+def test_the_archived_window_draws_the_saved_testing_figure(publication_style):
     window = archived("testing_window.csv")
     # The figure cuts its window out of the whole test split; only the window is archived.
     start = paper_figures.TEST_WINDOW_START
     predictions = window.set_index(window["hour"] + start).reindex(range(start + len(window)))
 
-    published = (FIGURES / "LSTM_Testing.pdf").read_bytes()
-    assert drawing(paper_figures.pdf(paper_figures.testing_figure(predictions))) == drawing(
-        published
-    )
+    saved = (FIGURES / "LSTM_Testing.pdf").read_bytes()
+    assert drawing(paper_figures.pdf(paper_figures.testing_figure(predictions))) == drawing(saved)
 
 
-def test_the_archived_confusion_matrix_counts_the_published_test_windows():
+def test_the_archived_confusion_matrix_counts_the_test_windows():
     support = archived("confusion_matrix.csv").set_index("actual").sum(axis=1)
 
-    # The test targets per class of the published split, as the forest's report printed them.
+    # The test targets per class of the shipped split, as the forest's report printed them.
     assert support.to_dict() == {
         "No-Rainfall": 8056,
         "1 sigma": 641,

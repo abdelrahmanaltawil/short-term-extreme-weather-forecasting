@@ -15,17 +15,18 @@ says how to leave it out.
 
 ## Archived outputs
 
-**The published figures** are in `figures/`, unchanged since the paper. They are never
-regenerated in place:
-- `Rainfall_Frequency_Distribution.pdf`, `Rainfall_Sigma_Classes.pdf`;
-- `LSTM_Loss.pdf`, `LSTM_Precision.pdf`, `LSTM_Recall.pdf`, `LSTM_Testing.pdf`;
-- `framework.png`, the framework diagram.
+**The published figures** are in `figures/`:
+- `framework.png`, the framework diagram;
+- `Rainfall_Frequency_Distribution.pdf` and `Rainfall_Sigma_Classes.pdf`, which show the
+  published data with slightly different text sizes and proportions;
+- `LSTM_Loss.pdf`, `LSTM_Precision.pdf` and `LSTM_Recall.pdf`, whose curves equal the published
+  ones exactly;
+- `LSTM_Testing.png`, the image printed in the paper.
 
-**The published LSTM run** is in [published_lstm_run/](published_lstm_run/README.md): its
-training history, its confusion matrix on the test windows and the 24 predictions of the
-testing figure. The training was not seeded and the trained model was not kept, so the run
-cannot be repeated, but these files draw the four published LSTM figures exactly
-(`tests/test_published_lstm_run.py`).
+**The published LSTM run was not kept.** It was trained in May 2025, before the notebook tracked
+its runs, and only its figures remain. The one full run with a record is a later one, of
+2025-06-08, in [lstm_run_2025-06-08/](lstm_run_2025-06-08/README.md). Its curves and test window
+differ from the paper's.
 
 ## Environment
 
@@ -135,13 +136,14 @@ PAPER_RUN="data/results/<run folder>" python scripts/paper_figures.py
    forest skips the forest's claims and still checks the paper's. All 22 claims (table below)
    passed on the validated full run of 2026-10-03; see
    [migration.md](../doc/migration.md#official-full-run-against-the-live-store).
-3. **`paper_figures.py`** redraws the six figures into `paper/figures/`, overwriting the
-   published files. Run it only for a deliberate revision, or compare and restore
-   afterwards:
+3. **`paper_figures.py`** redraws the six data figures into `paper/figures/`, overwriting
+   the published PDFs and adding `LSTM_Testing.pdf`. Run it only for a deliberate revision, or
+   compare and restore afterwards:
 
    ```bash
    git diff --stat paper/figures
    git checkout -- paper/figures
+   rm paper/figures/LSTM_Testing.pdf
    ```
 
    It renders all six figures before writing any, so a missing table or a LaTeX error
@@ -189,7 +191,7 @@ from the multivariate project's notebook; a run with the forest disabled skips t
 | `Rainfall_Frequency_Distribution.pdf` | `04_sigma_classification/03_class_frequency.csv`; bars in descending proportion, the 2 and 3 sigma values labelled |
 | `Rainfall_Sigma_Classes.pdf` | `01_input_record/01_hourly_precipitation.csv` joined with `04_sigma_classification/02_hourly_classes.csv`, year 2018; the wet-hour mean and the first two limits from the summary |
 | `LSTM_Loss.pdf`, `LSTM_Precision.pdf`, `LSTM_Recall.pdf` | `06_lstm/01_training_history.csv` |
-| `LSTM_Testing.pdf` | `06_lstm/02_test_predictions.csv`: 24 consecutive test windows from index 6178, which starts at 2024-11-19 11:00 LST with the published split |
+| `LSTM_Testing.pdf` | `06_lstm/02_test_predictions.csv`: 24 consecutive test windows from index 6178, which starts at 2024-11-19 11:00 LST with the shipped split |
 
 ## What reproduces bit for bit, and what does not
 
@@ -202,7 +204,7 @@ from the multivariate project's notebook; a run with the forest disabled skips t
   - the random forest's predictions and report.
 
   Redrawn from such a run, `Rainfall_Frequency_Distribution.pdf` and
-  `Rainfall_Sigma_Classes.pdf` equal the published PDFs in every PDF object except the
+  `Rainfall_Sigma_Classes.pdf` equal the PDFs in `figures/` in every PDF object except the
   document-information block, which names Matplotlib 3.10.8 instead of 3.10.3 and has no
   creation date.
 - **Run to run, but not against the paper:** the LSTM and CNN.
@@ -211,11 +213,9 @@ from the multivariate project's notebook; a run with the forest disabled skips t
     Keras and NumPy, whose versions each run records.
   - This was verified with 2-epoch runs on the development Mac only; other hardware was not
     checked.
-- **Archived, but not reproducible by a new run:** the published LSTM figures.
-  - They came from an unseeded 200-epoch run, whose record is in
-    [published_lstm_run/](published_lstm_run/README.md) and draws them exactly.
-  - A new run's loss, precision, recall and testing figures have the published styling but
-    different curves.
+- **Not reproducible:** the published LSTM figures.
+  - They came from an unseeded 200-epoch run of which only the figures remain.
+  - A new run's loss, precision, recall and testing figures have different curves.
   - `verify_paper.py` checks no LSTM score, because a new run cannot repeat them.
   - The CNN's only recorded run in the multivariate notebook trained for 3 epochs.
 - **Not in the paper:** stage 09, the multivariate LSTM. It is seeded like the other
